@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel de Chats</title>
+<style>
+  :root {
+    --bg: #f6f6f4; --panel: #ffffff; --line: #e4e3df; --text: #1d1d1b; --muted: #6b6a66;
+    --working: #2563eb; --done: #15803d; --input: #c2410c; --stalled: #a16207; --error: #b91c1c; --idle: #8a8984;
+    --soft: #f0efeb; --accent: #1d1d1b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141413; --panel: #1c1c1b; --line: #2e2e2c; --text: #ecebe7; --muted: #9a9993;
+      --working: #60a5fa; --done: #4ade80; --input: #fb923c; --stalled: #facc15; --error: #f87171; --idle: #77766f;
+      --soft: #242423; --accent: #ecebe7;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); padding: 12px 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  h1 { font-size: 16px; margin: 0; font-weight: 650; }
+  .counts { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 999px; padding: 4px 10px; font-size: 12.5px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+  .chip[aria-pressed="true"] { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+  .spacer { flex: 1; }
+  .meta { color: var(--muted); font-size: 12px; }
+  main { max-width: 1100px; margin: 0 auto; padding: 16px; }
+  .project { margin-bottom: 22px; }
+  .project h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; font-weight: 600; display: flex; gap: 8px; align-items: baseline; }
+  .project h2 small { text-transform: none; letter-spacing: 0; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 8px; cursor: pointer; border-left: 4px solid var(--c, var(--idle)); }
+  .card:hover { border-color: var(--muted); border-left-color: var(--c, var(--idle)); }
+  .row { display: flex; gap: 10px; align-items: center; min-width: 0; }
+  .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+  .pill { font-size: 12px; font-weight: 600; color: var(--c); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
+  .working .dot { animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .25; } }
+  .line { color: var(--muted); margin-top: 6px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
+  .line b { color: var(--text); font-weight: 600; }
+  .foot { margin-top: 8px; display: flex; gap: 12px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
+  .subs { margin-top: 8px; display: grid; gap: 4px; }
+  .sub { display: flex; gap: 8px; align-items: center; font-size: 12.5px; padding: 4px 8px; background: var(--soft); border-radius: 6px; min-width: 0; }
+  .sub .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+  .sub .k { color: var(--muted); }
+  .s-working { --c: var(--working); } .s-done { --c: var(--done); } .s-input { --c: var(--input); }
+  .s-stalled { --c: var(--stalled); } .s-error { --c: var(--error); } .s-idle { --c: var(--idle); }
+  .empty, .err { text-align: center; color: var(--muted); padding: 40px 16px; }
+  .err { color: var(--error); }
+  /* detalhe */
+  dialog { border: none; padding: 0; width: min(820px, 100vw); max-width: 100vw; height: 100vh; max-height: 100vh; margin: 0 0 0 auto; background: var(--panel); color: var(--text); }
+  dialog::backdrop { background: rgba(0,0,0,.35); }
+  .dhead { position: sticky; top: 0; background: var(--panel); border-bottom: 1px solid var(--line); padding: 12px 16px; display: flex; gap: 10px; align-items: center; }
+  .dhead .title { font-size: 15px; }
+  .close { border: 1px solid var(--line); background: var(--soft); color: var(--text); border-radius: 8px; padding: 4px 10px; cursor: pointer; font: inherit; }
+  .dbody { padding: 12px 16px 40px; overflow-y: auto; height: calc(100vh - 54px); }
+  .ev { padding: 8px 0; border-bottom: 1px dashed var(--line); }
+  .ev .h { font-size: 11.5px; color: var(--muted); display: flex; gap: 8px; }
+  .ev .b { white-space: pre-wrap; word-break: break-word; margin-top: 2px; }
+  .ev.user .b { background: var(--soft); padding: 8px 10px; border-radius: 8px; }
+  .ev.tool .b, .ev.tool-error .b, .ev.notify .b, .ev.queued .b { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--muted); }
+  .ev.tool-error .b { color: var(--error); }
+  .tag { font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+  .info { display: flex; gap: 12px; flex-wrap: wrap; color: var(--muted); font-size: 12px; margin-bottom: 10px; }
+  @media (max-width: 600px) { header { padding: 10px 16px; } .foot .hide-sm { display: none; } }
+  .cmd { border: 1px solid var(--accent); background: var(--accent); color: var(--bg); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  /* modo compacto (janelinha da extensão do Chrome) */
+  .compact header { padding: 8px 10px; gap: 6px; }
+  .compact h1, .compact #notif, .compact .project h2 small, .compact .foot .hide-sm, .compact #updated { display: none; }
+  .compact .chip { padding: 3px 8px; font-size: 12px; }
+  .compact main { padding: 10px; }
+  .compact .project { margin-bottom: 14px; }
+  .compact .card { padding: 9px 11px; margin-bottom: 6px; }
+  .compact .row { flex-wrap: wrap; row-gap: 2px; }
+  .compact .line { -webkit-line-clamp: 1; margin-top: 4px; }
+  .compact dialog { width: 100vw; }
+  .compact .dbody { padding: 10px 12px 30px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Chats do Claude Code</h1>
+  <div class="counts" id="filters" role="group" aria-label="Filtro"></div>
+  <div class="spacer"></div>
+  <button class="chip" id="notif" type="button" aria-pressed="false" title="Avisar quando um chat terminar ou pedir resposta">🔔 Avisos</button>
+  <span class="meta" id="updated">carregando…</span>
+  <button class="cmd" type="button" data-cmd title="Abrir o claude.ai/code para mandar mensagens aos chats (Remote Control)">Comandar ↗</button>
+</header>
+<main id="list"><div class="empty">Carregando…</div></main>
+
+<dialog id="detail" aria-labelledby="dtitle">
+  <div class="dhead">
+    <span class="pill" id="dstatus"></span>
+    <span class="title" id="dtitle"></span>
+    <button class="cmd" type="button" data-cmd title="Abrir o claude.ai/code para responder este chat">Comandar ↗</button>
+    <button class="close" type="button" id="dclose">Fechar</button>
+  </div>
+  <div class="dbody" id="dbody"></div>
+</dialog>
+
+<script>
+const K = new URLSearchParams(location.search).get('k');
+if (new URLSearchParams(location.search).has('compact')) document.documentElement.classList.add('compact');
+const api = (p) => p + (K ? (p.includes('?') ? '&' : '?') + 'k=' + encodeURIComponent(K) : '');
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const LABELS = { all: 'Todos', working: 'Trabalhando', attention: 'Sua vez', stalled: 'Parados' };
+const store = {
+  get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+};
+let filter = store.get('cm-filter', 'all');
+let notify = store.get('cm-notify', '0') === '1';
+let lastStatus = new Map();
+let open = null; // { p, s, a }
+
+function ago(iso) {
+  if (!iso) return '—';
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 60) return 'agora';
+  if (s < 3600) return Math.floor(s / 60) + ' min';
+  if (s < 86400) return Math.floor(s / 3600) + ' h';
+  return Math.floor(s / 86400) + ' d';
+}
+const hm = (iso) => iso ? new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+const kfmt = (n) => n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(n || 0);
+const group = (code) => code === 'working' ? 'working' : (code === 'done' || code === 'input' || code === 'error') ? 'attention' : code === 'stalled' ? 'stalled' : 'idle';
+const where = (e) => ({ 'claude-vscode': 'VS Code', cli: 'Terminal', 'sdk-cli': 'SDK', 'claude-desktop': 'Desktop' }[e] || e || '');
+
+function renderFilters(all) {
+  const c = { all: all.length, working: 0, attention: 0, stalled: 0 };
+  for (const s of all) { const g = group(s.status.code); if (c[g] !== undefined) c[g]++; }
+  $('filters').innerHTML = Object.keys(LABELS).map((k) =>
+    `<button class="chip" type="button" data-f="${k}" aria-pressed="${filter === k}">${LABELS[k]} <b>${c[k]}</b></button>`).join('');
+}
+
+function card(s, p) {
+  const st = s.status;
+  const subs = (s.subagents || []).slice(0, 6).map((a) => `
+    <div class="sub s-${a.status.code} ${a.status.code}" data-a="${esc(a.id)}" title="Abrir subagente"><span class="dot"></span>
+      <span class="k">${esc(a.agentType)}</span><span class="t">${esc(a.title)}</span>
+      <span class="k">${esc(a.status.label)} · ${ago(a.mtime)}</span></div>`).join('');
+  const last = s.lastAssistantText ? `<div class="line"><b>Claude:</b> ${esc(s.lastAssistantText)}</div>` : '';
+  const prompt = s.lastPrompt ? `<div class="line"><b>Você:</b> ${esc(s.lastPrompt)}</div>` : '';
+  return `<div class="card s-${st.code} ${st.code}" tabindex="0" role="button" data-p="${esc(p.dir)}" data-s="${esc(s.id)}" data-perfil="${esc(p.profile || '')}">
+    <div class="row"><span class="title">${esc(s.title)}</span>
+      <span class="pill"><span class="dot"></span>${esc(st.label)}</span></div>
+    ${prompt}${last}
+    ${subs ? `<div class="subs">${subs}</div>` : ''}
+    <div class="foot"><span>${ago(s.lastActivity)}</span><span>${esc(where(s.entrypoint))}</span>
+      ${s.gitBranch && s.gitBranch !== 'HEAD' ? `<span>⎇ ${esc(s.gitBranch)}</span>` : ''}
+      <span class="hide-sm">${s.userPrompts} msgs · ${s.toolCalls} ferramentas · contexto ${kfmt(s.context)}</span></div>
+  </div>`;
+}
+
+async function load() {
+  let data;
+  try {
+    const r = await fetch(api('/api/sessions'), { cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status === 401 ? 'Token inválido: abra a URL completa do terminal.' : 'O servidor respondeu ' + r.status);
+    data = await r.json();
+  } catch (e) {
+    $('updated').textContent = 'sem conexão';
+    if (!$('list').querySelector('.card')) $('list').innerHTML = `<div class="err">Não consegui ler os chats. ${esc(e.message || '')}<br>Confira se o servidor está rodando.</div>`;
+    return;
+  }
+  const all = data.projects.flatMap((p) => p.sessions);
+  renderFilters(all);
+  checkNotify(data.projects);
+  const multi = (data.profiles || []).length > 1;
+  const html = data.projects.map((p) => {
+    const ss = p.sessions.filter((s) => filter === 'all' || group(s.status.code) === filter);
+    if (!ss.length) return '';
+    const conta = multi && p.profileName ? `${esc(p.profileName)} · ` : '';
+    return `<section class="project"><h2>${esc(p.name)} <small>${conta}${esc(p.cwd || '')}</small></h2>${ss.map((s) => card(s, p)).join('')}</section>`;
+  }).join('');
+  $('list').innerHTML = html || `<div class="empty">Nenhum chat ${filter === 'all' ? `nos últimos ${data.days} dias` : 'neste filtro'}.</div>`;
+  $('updated').textContent = 'atualizado ' + hm(data.now);
+  const working = all.filter((s) => s.status.code === 'working').length;
+  const yours = all.filter((s) => group(s.status.code) === 'attention').length;
+  document.title = (working ? `● ${working} ` : '') + (yours ? `(${yours}) ` : '') + 'Painel de Chats';
+}
+
+function checkNotify(projects) {
+  const next = new Map();
+  for (const p of projects) for (const s of p.sessions) {
+    next.set(s.id, s.status.code);
+    const prev = lastStatus.get(s.id);
+    if (notify && prev === 'working' && (s.status.code === 'done' || s.status.code === 'input' || s.status.code === 'error')) {
+      try { new Notification(s.status.label, { body: `${p.name}: ${s.title}`, tag: s.id }); } catch {}
+    }
+  }
+  lastStatus = next;
+}
+
+async function loadDetail() {
+  if (!open) return;
+  const q = `/api/session?p=${encodeURIComponent(open.p)}&s=${encodeURIComponent(open.s)}` + (open.a ? `&a=${encodeURIComponent(open.a)}` : '') + (open.f ? `&f=${encodeURIComponent(open.f)}` : '');
+  const body = $('dbody');
+  let d;
+  try {
+    const r = await fetch(api(q), { cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status === 404 ? 'Sessão não encontrada.' : 'Erro ' + r.status);
+    d = await r.json();
+  } catch (e) { body.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+  const atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 60;
+  const pill = $('dstatus');
+  pill.className = `pill s-${d.status.code} ${d.status.code}`;
+  pill.innerHTML = `<span class="dot"></span>${esc(d.status.label)}`;
+  $('dtitle').textContent = d.title;
+  const tags = { user: 'Você', assistant: 'Claude', tool: 'Ferramenta', 'tool-error': 'Erro', notify: 'Aviso', queued: 'Na fila' };
+  const evs = d.events.map((e) => `<div class="ev ${e.t}"><div class="h"><span class="tag">${tags[e.t] || e.t}</span><span>${hm(e.ts)}</span></div><div class="b">${esc(e.text)}</div></div>`).join('');
+  body.innerHTML = `<div class="info"><span>${esc(d.cwd || '')}</span><span>${esc(d.model || '')}</span><span>início ${hm(d.firstTs)}</span><span>${d.toolCalls} ferramentas</span><span>contexto ${kfmt(d.context)} tokens</span></div>${evs || '<div class="empty">Sem mensagens ainda.</div>'}`;
+  if (atBottom || !body.dataset.loaded) body.scrollTop = body.scrollHeight;
+  body.dataset.loaded = '1';
+}
+
+$('filters').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-f]'); if (!b) return;
+  filter = b.dataset.f; store.set('cm-filter', filter); load();
+});
+function openFrom(el) {
+  const sub = el.closest('.sub');
+  const c = el.closest('.card'); if (!c) return;
+  open = { p: c.dataset.p, s: c.dataset.s, a: sub ? sub.dataset.a : null, f: c.dataset.perfil || null };
+  $('dbody').innerHTML = '<div class="empty">Carregando…</div>'; delete $('dbody').dataset.loaded;
+  $('detail').showModal(); loadDetail();
+}
+$('list').addEventListener('click', (e) => openFrom(e.target));
+$('list').addEventListener('keydown', (e) => { if (e.key === 'Enter') openFrom(e.target); });
+$('dclose').addEventListener('click', () => $('detail').close());
+$('detail').addEventListener('close', () => { open = null; });
+
+// "Comandar": abre o claude.ai/code (Remote Control). Dentro da extensão, pede à janelinha para abrir ao lado.
+const CODE_URL = 'https://claude.ai/code';
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-cmd]'); if (!b) return;
+  e.stopPropagation();
+  const title = open ? $('dtitle').textContent : '';
+  if (window.parent !== window) window.parent.postMessage({ type: 'open-command', title }, '*');
+  else window.open(CODE_URL, 'claude-code-remote', 'noopener');
+}, true);
+
+function paintNotif() { $('notif').setAttribute('aria-pressed', String(notify)); }
+$('notif').addEventListener('click', async () => {
+  if (!notify && 'Notification' in window && Notification.permission !== 'granted') {
+    try { await Notification.requestPermission(); } catch {}
+  }
+  notify = !notify && 'Notification' in window && Notification.permission === 'granted';
+  store.set('cm-notify', notify ? '1' : '0'); paintNotif();
+});
+paintNotif();
+
+load(); setInterval(load, 3000); setInterval(loadDetail, 2500);
+</script>
+</body>
+</html>

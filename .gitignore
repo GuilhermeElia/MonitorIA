@@ -1,0 +1,20 @@
+# Dados locais de cada maquina (contas, afazeres, configuracao)
+config.json
+perfis.json
+perfis.json.bak*
+afazeres.json
+*.tmp
+
+# Atalhos pessoais
+abrir-vscode-conta2.cmd
+
+# Gerado por exe/build.ps1
+MonitorClaude.exe
+MonitorClaude.exe.old*
+
+# Backups
+*.bak
+*.bak-*
+.backup-*/
+
+node_modules/

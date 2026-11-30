@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Chats do Claude Code</title>
+<style>
+  :root { --bg: #f6f6f4; --text: #1d1d1b; --muted: #6b6a66; --line: #e4e3df; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #141413; --text: #ecebe7; --muted: #9a9993; --line: #2e2e2c; } }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, "Segoe UI", sans-serif; }
+  iframe { border: 0; width: 100%; height: 100%; display: block; }
+  #off { display: none; padding: 28px 20px; text-align: center; }
+  #off h1 { font-size: 16px; margin: 0 0 8px; }
+  #off p { color: var(--muted); margin: 6px 0; }
+  #off code { background: var(--line); padding: 2px 6px; border-radius: 4px; font-size: 12.5px; word-break: break-all; }
+  body.offline #off { display: block; }
+  body.offline iframe { display: none; }
+</style>
+</head>
+<body>
+  <div id="off" role="status">
+    <h1>Servidor do painel desligado</h1>
+    <p>Rode o atalho abaixo e esta janela conecta sozinha:</p>
+    <p><code>%USERPROFILE%\.claude\tools\chat-monitor\chat-monitor.cmd</code></p>
+    <p id="retry">Tentando de novo…</p>
+  </div>
+  <iframe id="frame" title="Chats do Claude Code"></iframe>
+  <script type="module" src="panel.js"></script>
+</body>
+</html>
