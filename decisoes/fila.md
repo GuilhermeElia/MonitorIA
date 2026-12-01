@@ -22,7 +22,14 @@
 - **Horário configurável** no `config.json`: `filaInicio` (`HH:mm`, padrão `00:00`) e `filaIntervaloMinutos` (inteiro de 5 a 1440, padrão 60). Valor inválido: o instalador para com a explicação e não cria nada.
   - Gatilho diário em `filaInicio`, repetindo a cada N minutos durante 1 dia: roda em `filaInicio`, `+N`, `+2N`… o dia todo, e a contagem recomeça em `filaInicio` todo dia. Com 1440, uma vez por dia, sem repetição.
   - O gatilho começa no `filaInicio` de ontem quando o de hoje ainda não chegou, para as repetições da madrugada valerem já no dia da instalação.
-  - Mudou o horário: rodar `instalar-agendamento.ps1` de novo. A tarefa é recriada e mantém o ligado/desligado.
+  - **Muda pela engrenagem do widget**, seção "Fila automática" (aparece com afazeres e fila ligados):
+    - "Começa às": campo HH:mm; Enter ou sair do campo salva, Esc desfaz;
+    - "Repete a cada": 5, 10, 15, 20, 30, 45 min, 1 h, 1 h 30, 2, 3, 4, 6, 12 h ou 1x por dia. Valor do `config.json` fora da lista aparece marcado;
+    - a próxima execução e "Começar daqui a 2 min (para testar)".
+  - Salvar roda `instalar-agendamento.ps1 -Inicio -IntervaloMinutos` num processo à parte, porque o Agendador leva segundos e travaria a tela.
+    - Grava os dois campos no `config.json` mantendo os outros (cópia em `config.json.bak`, gravação atômica; inválido não grava nada) e recria a tarefa.
+    - O widget avisa o resultado e a próxima execução; com o automático desligado, lembra de ligar na aba Fila.
+  - À mão: editar o `config.json` e rodar `instalar-agendamento.ps1` de novo. A tarefa é recriada e mantém o ligado/desligado.
   - O widget mostra o intervalo e a próxima execução lidos da própria tarefa, não do `config.json`.
   - Serve para a fila começar logo que o limite de 5 h volta. Tentativa com a fila vazia ou com todas as contas no limite não gasta uso, então intervalos curtos são baratos.
 - Roda como o próprio usuário, só logado (não guarda senha); não acorda o PC da suspensão; limite de 6 h por execução; não roda duas ao mesmo tempo.

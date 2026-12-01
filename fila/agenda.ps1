@@ -58,6 +58,52 @@ function Get-FilaProxima([string]$inicio, [int]$intervaloMinutos, [datetime]$ago
   return $t
 }
 
+# Le o config.json (aceita BOM). Ausente ou invalido: erro com a explicacao.
+function Read-FilaConfig([string]$arquivo) {
+  if (-not (Test-Path -LiteralPath $arquivo -PathType Leaf)) { throw "Nao achei $arquivo (modelo em config.example.json)." }
+  $txt = [IO.File]::ReadAllText($arquivo, [Text.Encoding]::UTF8)
+  if ($txt.Length -gt 0 -and $txt[0] -eq [char]0xFEFF) { $txt = $txt.Substring(1) }
+  try { $obj = $txt | ConvertFrom-Json } catch { throw "config.json invalido: $($_.Exception.Message)" }
+  if ($null -eq $obj -or $obj -isnot [System.Management.Automation.PSCustomObject]) { throw 'config.json precisa ser um objeto JSON.' }
+  return $obj
+}
+
+# Grava filaInicio e filaIntervaloMinutos no config.json, mantendo os outros campos.
+# Valida antes (nada e gravado se for invalido), guarda copia em config.json.bak e grava atomico (temporario + troca).
+# Devolve a agenda gravada (@{ inicio; intervaloMinutos }).
+function Set-FilaAgendaConfig([string]$arquivo, [string]$inicio, [int]$intervaloMinutos) {
+  $obj = Read-FilaConfig $arquivo
+  $obj | Add-Member -NotePropertyName filaInicio -NotePropertyValue $inicio -Force
+  $obj | Add-Member -NotePropertyName filaIntervaloMinutos -NotePropertyValue $intervaloMinutos -Force
+  $agenda = Get-FilaAgenda $obj
+  $obj.filaInicio = $agenda.inicio
+  $json = $obj | ConvertTo-Json -Depth 8
+  $utf8 = New-Object Text.UTF8Encoding($false)
+  $tmp = "$arquivo.$PID.tmp"
+  [IO.File]::WriteAllText($tmp, $json, $utf8)
+  try {
+    [IO.File]::Replace($tmp, $arquivo, "$arquivo.bak")
+  } catch {
+    Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+    throw "Nao consegui gravar $($arquivo): $($_.Exception.Message)"
+  }
+  return $agenda
+}
+
+# Mensagem de erro do instalador para mostrar ao usuario: a primeira linha util do stderr, sem o
+# "arquivo.ps1 : " do PowerShell. Aceita o formato CLIXML (stderr serializado quando a saida e redirecionada).
+function Get-FilaErroTexto([string]$err) {
+  $txt = [string]$err
+  if ($txt.TrimStart().StartsWith('#< CLIXML')) {
+    $partes = [regex]::Matches($txt, '<S S="Error">(.*?)</S>') | ForEach-Object { $_.Groups[1].Value }
+    $txt = (($partes -join '') -replace '_x000D_', '' -replace '_x000A_', "`n")
+    $txt = [System.Net.WebUtility]::HtmlDecode($txt)
+  }
+  $linha = @($txt -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })[0]
+  if (-not $linha) { return '?' }
+  return ($linha -replace '^.*\.ps1 : ', '')
+}
+
 # intervalo em minutos -> "a cada 45 min", "a cada 1 h", "a cada 1 h 30 min"; 0 (sem repeticao) ou 1440+ -> "1x por dia"
 function Format-FilaCada([int]$minutos) {
   if ($minutos -le 0 -or $minutos -ge 1440) { return '1x por dia' }

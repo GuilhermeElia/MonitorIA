@@ -1782,7 +1782,7 @@ function New-FilaBar($fila) {
   $at.TextTrimming = 'CharacterEllipsis'
   if ($a.existe) {
     $at.ToolTip = $(if ($a.inicio) { "Come$([char]0x00E7)a $([char]0x00E0)s $($a.inicio) e repete $(Format-FilaCada $a.intervalo)." } else { "Repete $(Format-FilaCada $a.intervalo)." }) +
-      "`nPara mudar: filaInicio e filaIntervaloMinutos no config.json do MonitorIA e rode fila\instalar-agendamento.ps1."
+      "`nPara mudar: engrenagem > Fila autom$($script:ATILDE)tica."
   }
   [System.Windows.Controls.Grid]::SetColumn($at, 0); $ag.Children.Add($at) | Out-Null
   if ($a.existe) {
@@ -2158,8 +2158,10 @@ function New-CfgSwitch([string]$label, [string]$hint, [bool]$on, [scriptblock]$o
 }
 
 # escolha entre opcoes: lista suspensa (nome a esquerda; a direita o valor atual com a setinha, clique abre as opcoes)
-# $ops = @(@(valor, texto), ...)
-function New-CfgChoice([string]$label, [string]$key, $ops) {
+# $ops = @(@(valor, texto), ...). Sem $onPick, o valor e o de $script:cfg[$key] e a escolha vai para Set-WidgetCfg;
+# com $onPick (valor fora das configuracoes do widget, ex.: horario da fila), o atual vem em $valor e a escolha vai para ele.
+function New-CfgChoice([string]$label, [string]$key, $ops, [scriptblock]$onPick = $null, $valor = $null) {
+  $cur = $(if ($onPick) { $valor } else { $script:cfg[$key] })
   $g = New-Object System.Windows.Controls.Grid
   $g.Margin = New-Object System.Windows.Thickness(8, 4, 8, 4)
   $g.ColumnDefinitions.Add((New-Col 1 'Star')); $g.ColumnDefinitions.Add((New-Col 1 'Auto'))
@@ -2167,7 +2169,7 @@ function New-CfgChoice([string]$label, [string]$key, $ops) {
   $t.TextWrapping = 'Wrap'
   [System.Windows.Controls.Grid]::SetColumn($t, 0); $g.Children.Add($t) | Out-Null
 
-  $atual = @($ops | Where-Object { [string]$_[0] -eq [string]$script:cfg[$key] })[0]
+  $atual = @($ops | Where-Object { [string]$_[0] -eq [string]$cur })[0]
   $b = New-Object System.Windows.Controls.Border
   $b.CornerRadius = New-Object System.Windows.CornerRadius(7)
   $b.Padding = New-Object System.Windows.Thickness(9, 3, 7, 4)
@@ -2192,9 +2194,11 @@ function New-CfgChoice([string]$label, [string]$key, $ops) {
   # opcoes: menu logo abaixo, com a atual marcada
   $cm = New-Object System.Windows.Controls.ContextMenu
   foreach ($o in $ops) {
-    $mi = New-MenuItem ([string]$o[1]) @{ key = $key; value = $o[0] } { Set-WidgetCfg $this.Tag.key $this.Tag.value }
+    $mi = New-MenuItem ([string]$o[1]) @{ key = $key; value = $o[0]; pick = $onPick } {
+      if ($this.Tag.pick) { & $this.Tag.pick $this.Tag.value } else { Set-WidgetCfg $this.Tag.key $this.Tag.value }
+    }
     $mi.IsCheckable = $true
-    $mi.IsChecked = ([string]$o[0] -eq [string]$script:cfg[$key])
+    $mi.IsChecked = ([string]$o[0] -eq [string]$cur)
     $cm.Items.Add($mi) | Out-Null
   }
   $cm.PlacementTarget = $b
@@ -2220,6 +2224,159 @@ function New-CfgLink([string]$text, [scriptblock]$onClick) {
   $b.Add_MouseLeave({ $this.Background = $script:CLEAR })
   $b.Add_MouseLeftButtonUp({ param($s, $e) $e.Handled = $true; & $s.Tag })
   return $b
+}
+
+# ---- horario da fila (secao "Fila automatica" da engrenagem) ----
+# O horario fica no config.json do MonitorIA (filaInicio, filaIntervaloMinutos). Mudar aqui roda o
+# fila\instalar-agendamento.ps1 -Inicio -IntervaloMinutos num processo a parte (Register-ScheduledTask leva
+# segundos e travaria a tela); um timer confere quando ele termina e avisa o resultado.
+$script:filaHor = @{ proc = $null; out = $null; err = $null }
+$script:filaHorTimer = New-Object System.Windows.Threading.DispatcherTimer
+$script:filaHorTimer.Interval = [TimeSpan]::FromMilliseconds(400)
+$script:filaHorTimer.Add_Tick({
+    $h = $script:filaHor
+    if (-not $h.proc) { $script:filaHorTimer.Stop(); return }
+    if (-not $h.proc.HasExited -or -not $h.out.IsCompleted -or -not $h.err.IsCompleted) { return }
+    $script:filaHorTimer.Stop()
+    Complete-FilaHorario
+  })
+
+# horario atual do config.json; sem arquivo, sem projeto ou com valor invalido, os padroes (e o motivo em .erro)
+function Get-FilaHorario {
+  $r = @{ projeto = $false; inicio = $script:FILA_INICIO_PADRAO; intervalo = $script:FILA_INTERVALO_PADRAO; erro = $null }
+  try {
+    $fc = Read-FilaConfig (Join-Path $here 'config.json')
+    $r.projeto = [bool]$fc.projeto
+    $ag = Get-FilaAgenda $fc
+    $r.inicio = $ag.inicio; $r.intervalo = $ag.intervaloMinutos
+  } catch { $r.erro = $_.Exception.Message }
+  return $r
+}
+
+function Format-FilaIntervaloCurto([int]$m) {
+  if ($m -ge 1440) { return (T 'config.filaUmaVez') }
+  if ($m -lt 60) { return "$m min" }
+  if ($m % 60 -eq 0) { return "$($m / 60) h" }
+  return "$([Math]::Floor($m / 60)) h $($m % 60) min"
+}
+
+# opcoes do intervalo; um valor fora da lista (escrito no config.json) entra nela para aparecer marcado
+function Get-FilaIntervaloOps([int]$atual) {
+  $lista = @(5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360, 720, 1440)
+  if ($lista -notcontains $atual) { $lista = @($lista + $atual | Sort-Object) }
+  $ops = @()
+  foreach ($m in $lista) { $ops += , @($m, (Format-FilaIntervaloCurto $m)) }
+  return , $ops
+}
+
+function Start-FilaHorario([string]$inicio, [int]$intervalo) {
+  if ($script:filaHor.proc) { Show-Toast (T 'config.filaOcupado') 'Info' (T 'config.titulo'); return }
+  try { $ag = Get-FilaAgenda ([pscustomobject]@{ filaInicio = $inicio; filaIntervaloMinutos = $intervalo }) }
+  catch { Show-Toast (T 'config.filaInvalido') 'Warning' (T 'config.titulo'); Update-WholeWidget; return }
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = 'powershell.exe'
+  $psi.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Inicio {1} -IntervaloMinutos {2}' -f (Join-Path $here 'fila\instalar-agendamento.ps1'), $ag.inicio, $ag.intervaloMinutos
+  $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+  $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+  try {
+    $p = [System.Diagnostics.Process]::Start($psi)
+    # leitura assincrona: o instalador escreve pouco, mas ler so no fim poderia travar com o buffer cheio
+    $script:filaHor.out = $p.StandardOutput.ReadToEndAsync()
+    $script:filaHor.err = $p.StandardError.ReadToEndAsync()
+    $script:filaHor.proc = $p
+    $script:filaHorTimer.Start()
+  } catch {
+    Show-Toast (T 'config.filaErro' $_.Exception.Message) 'Warning' (T 'config.titulo')
+  }
+  Update-WholeWidget
+}
+
+function Complete-FilaHorario {
+  $h = $script:filaHor
+  $code = $h.proc.ExitCode
+  $err = [string]$h.err.Result
+  try { $h.proc.Dispose() } catch { $null = $_ }   # so libera o handle; o processo ja terminou
+  $script:filaHor = @{ proc = $null; out = $null; err = $null }
+  if ($code -eq 0) {
+    $a = Get-FilaAuto -Force
+    $hor = Get-FilaHorario
+    $prox = $(if ($a.proxima) { [datetime]$a.proxima } else { Get-FilaProxima $hor.inicio $hor.intervalo (Get-Date) })
+    $msg = T 'config.filaSalvo' $prox.ToString('HH:mm')
+    if (-not $a.ligado) { $msg += ' ' + (T 'config.filaDesligada') }
+    Show-Toast $msg 'Info' (T 'config.titulo')
+  } else {
+    Show-Toast (T 'config.filaErro' (Get-FilaErroTexto $err)) 'Warning' (T 'config.titulo')
+  }
+  if ($script:cfgOpen) { Update-WholeWidget } else { Invoke-ListRefresh }
+}
+
+# campo de hora (HH:mm) no mesmo formato das listas; Enter ou sair do campo salva, Esc volta ao valor atual
+function New-CfgHora([string]$label, [string]$valor, [scriptblock]$onSet) {
+  $g = New-Object System.Windows.Controls.Grid
+  $g.Margin = New-Object System.Windows.Thickness(8, 4, 8, 4)
+  $g.ColumnDefinitions.Add((New-Col 1 'Star')); $g.ColumnDefinitions.Add((New-Col 1 'Auto'))
+  $t = New-Text $label 12.5 $script:FG
+  $t.TextWrapping = 'Wrap'
+  [System.Windows.Controls.Grid]::SetColumn($t, 0); $g.Children.Add($t) | Out-Null
+  $b = New-Object System.Windows.Controls.Border
+  $b.CornerRadius = New-Object System.Windows.CornerRadius(7)
+  $b.Padding = New-Object System.Windows.Thickness(6, 1, 6, 2)
+  $b.Margin = New-Object System.Windows.Thickness(10, 0, 0, 0)
+  $b.Width = 136
+  $b.BorderThickness = New-Object System.Windows.Thickness(1)
+  $b.BorderBrush = $script:TRACK
+  $b.Background = $script:INPUTBG
+  $b.VerticalAlignment = 'Center'
+  $tb = New-Object System.Windows.Controls.TextBox
+  $tb.Background = $script:CLEAR; $tb.Foreground = $script:FG; $tb.CaretBrush = $script:FG
+  $tb.BorderThickness = New-Object System.Windows.Thickness(0); $tb.FontSize = 11.5; $tb.FontWeight = 'SemiBold'
+  $tb.SelectionBrush = $script:C.blue; $tb.MaxLength = 5
+  $tb.Text = $valor
+  $tb.Tag = @{ orig = $valor; set = $onSet }
+  [System.Windows.Automation.AutomationProperties]::SetName($tb, $label)
+  $tb.Add_KeyDown({
+      param($s, $e)
+      if ($e.Key -eq [System.Windows.Input.Key]::Return) { $e.Handled = $true; Submit-CfgHora $s }
+      elseif ($e.Key -eq [System.Windows.Input.Key]::Escape) { $e.Handled = $true; $s.Text = $s.Tag.orig; [System.Windows.Input.Keyboard]::ClearFocus() }
+    })
+  $tb.Add_LostKeyboardFocus({ param($s, $e) Submit-CfgHora $s })
+  $b.Child = $tb
+  [System.Windows.Controls.Grid]::SetColumn($b, 1); $g.Children.Add($b) | Out-Null
+  return $g
+}
+function Submit-CfgHora($tb) {
+  $v = ([string]$tb.Text).Trim()
+  if (-not $v -or $v -eq $tb.Tag.orig) { return }
+  $tb.Tag.orig = $v   # o redesenho tira o foco do campo: sem isto, salvaria duas vezes
+  & $tb.Tag.set $v
+}
+
+function Build-CfgFila($L) {
+  $L.Add((New-CfgSection (T 'config.fila'))) | Out-Null
+  $hor = Get-FilaHorario
+  if (-not $hor.projeto) {
+    $m = New-Text (T 'config.filaSemProjeto') 11 $script:MUTED
+    $m.TextWrapping = 'Wrap'; $m.Margin = New-Object System.Windows.Thickness(8, 2, 8, 2)
+    $L.Add($m) | Out-Null
+    return
+  }
+  $L.Add((New-CfgHora (T 'config.filaInicio') $hor.inicio { param($v) Start-FilaHorario $v (Get-FilaHorario).intervalo })) | Out-Null
+  $L.Add((New-CfgChoice (T 'config.filaIntervalo') 'filaIntervalo' (Get-FilaIntervaloOps $hor.intervalo) { param($v) Start-FilaHorario (Get-FilaHorario).inicio ([int]$v) } $hor.intervalo)) | Out-Null
+
+  # situacao: salvando / proxima execucao / desligado / sem agendamento
+  $a = Get-FilaAuto
+  $st = $(if ($script:filaHor.proc) { T 'config.filaSalvando' }
+    elseif (-not $a.existe) { T 'config.filaSemTarefa' }
+    else {
+      $prox = $(if ($a.proxima) { [datetime]$a.proxima } else { Get-FilaProxima $hor.inicio $hor.intervalo (Get-Date) })
+      (T 'config.filaProxima' $prox.ToString('HH:mm')) + $(if (-not $a.ligado) { "`n" + (T 'config.filaDesligada') } else { '' })
+    })
+  $s = New-Text $st 11 $script:MUTED
+  $s.TextWrapping = 'Wrap'; $s.Margin = New-Object System.Windows.Thickness(8, 2, 8, 0)
+  $L.Add($s) | Out-Null
+  $tl = New-CfgLink (T 'config.filaTestar') { Start-FilaHorario ((Get-Date).AddMinutes(2).ToString('HH:mm')) (Get-FilaHorario).intervalo }
+  $tl.HorizontalAlignment = 'Left'; $tl.Margin = New-Object System.Windows.Thickness(0, 2, 0, 0)
+  $L.Add($tl) | Out-Null
 }
 
 function Build-Config {
@@ -2249,6 +2406,8 @@ function Build-Config {
   $L.Add((New-CfgSwitch (T 'config.plano') (T 'config.planoDica') ([bool]$script:cfg.mostrarPlano) { param($v) Set-WidgetCfg 'mostrarPlano' $v })) | Out-Null
   $L.Add((New-CfgSwitch (T 'config.agente') (T 'config.agenteDica') ([bool]$script:cfg.mostrarAgente) { param($v) Set-WidgetCfg 'mostrarAgente' $v })) | Out-Null
   $L.Add((New-CfgSwitch (T 'config.animacoes') (T 'config.animacoesDica') ([bool]$script:cfg.animacoes) { param($v) Set-WidgetCfg 'animacoes' $v })) | Out-Null
+
+  if ($script:cfg.afazeresFila) { Build-CfgFila $L }
 
   $L.Add((New-CfgSection (T 'config.avisos'))) | Out-Null
   $L.Add((New-CfgSwitch (T 'config.oiTerminou') '' ([bool]$script:cfg.oiTerminou) { param($v) Set-WidgetCfg 'oiTerminou' $v })) | Out-Null

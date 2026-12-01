@@ -137,5 +137,19 @@
   "config.restaurarPergunta": "Reset every setting to the default?\n\nTo-dos and queue get hidden again (the queue's Windows schedule doesn't change).",
   "config.fechar": "Close",
   "config.semExe": "MonitorClaude.exe not found. Run build.ps1 in MonitorIA's exe folder.",
-  "config.erroAtalho": "Couldn't change the Windows Startup shortcut."
+  "config.erroAtalho": "Couldn't change the Windows Startup shortcut.",
+  "config.fila": "AUTOMATIC QUEUE",
+  "config.filaInicio": "Starts at",
+  "config.filaIntervalo": "Repeats every",
+  "config.filaUmaVez": "Once a day",
+  "config.filaProxima": "Next run: {0}",
+  "config.filaDesligada": "Automatic run is off: turn it on in the Queue tab to run on schedule.",
+  "config.filaSemTarefa": "No schedule yet: pick a time to create it.",
+  "config.filaSemProjeto": "To use the queue, set \"projeto\" in MonitorIA's config.json.",
+  "config.filaSalvando": "Saving to Windows Task Scheduler…",
+  "config.filaTestar": "Start in 2 min (to test)",
+  "config.filaSalvo": "Queue schedule saved. Next run: {0}.",
+  "config.filaErro": "Couldn't save the queue schedule: {0}",
+  "config.filaInvalido": "Invalid time. Use HH:mm, for example 05:20.",
+  "config.filaOcupado": "Still saving the previous schedule. Wait a few seconds."
 }

@@ -172,6 +172,79 @@ test('instalador recusa horário inválido sem criar nada', () => {
   assert.match(r.stderr + r.stdout, /filaInicio invalido/);
 });
 
+// ---------- gravação pela engrenagem do widget (Set-FilaAgendaConfig e instalador -Inicio/-IntervaloMinutos) ----------
+
+test('Set-FilaAgendaConfig grava o horário, mantém os outros campos, guarda .bak e recusa inválido sem mexer', () => {
+  const dir = tmp();
+  const arq = path.join(dir, 'config.json');
+  const original = '\uFEFF' + JSON.stringify({ projeto: '~/Projeto Ção', tarefaAgendada: 'T - fila', extra: { a: [1, 2] } }, null, 2);
+  fs.writeFileSync(arq, original, 'utf8');
+  const r = rodarPs(`$ErrorActionPreference = 'Stop'
+. ${psStr(AGENDA_PS1)}
+$out = @{}
+$out.ok = Set-FilaAgendaConfig ${psStr(arq)} '5:20' 30
+try { Set-FilaAgendaConfig ${psStr(arq)} '25:00' 30 | Out-Null; $out.inicioRuim = 'aceitou' } catch { $out.inicioRuim = $_.Exception.Message }
+try { Set-FilaAgendaConfig ${psStr(arq)} '06:00' 2 | Out-Null; $out.intervaloRuim = 'aceitou' } catch { $out.intervaloRuim = $_.Exception.Message }
+try { Set-FilaAgendaConfig ${psStr(path.join(dir, 'nao-existe.json'))} '06:00' 30 | Out-Null; $out.semArquivo = 'aceitou' } catch { $out.semArquivo = $_.Exception.Message }
+$out | ConvertTo-Json -Compress -Depth 4`);
+  assert.equal(r.status, 0, r.stderr);
+  const o = JSON.parse(r.stdout.trim());
+  assert.deepEqual(o.ok, { inicio: '05:20', intervaloMinutos: 30 });
+  assert.match(o.inicioRuim, /filaInicio invalido/);
+  assert.match(o.intervaloRuim, /filaIntervaloMinutos invalido/);
+  assert.match(o.semArquivo, /Nao achei/);
+  const gravado = JSON.parse(fs.readFileSync(arq, 'utf8'));
+  assert.equal(gravado.filaInicio, '05:20');
+  assert.equal(gravado.filaIntervaloMinutos, 30);
+  assert.equal(gravado.projeto, '~/Projeto Ção');
+  assert.equal(gravado.tarefaAgendada, 'T - fila');
+  assert.deepEqual(gravado.extra, { a: [1, 2] });
+  assert.equal(fs.readFileSync(arq + '.bak', 'utf8'), original, 'o .bak é o arquivo de antes');
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => f.endsWith('.tmp')), [], 'sobrou arquivo temporário');
+});
+
+test('instalador -Simular -Inicio/-IntervaloMinutos usa o horário novo sem gravar o config.json', () => {
+  const dir = tmp();
+  const arq = path.join(dir, 'config.json');
+  const conteudo = JSON.stringify({ projeto: 'C:/x/Proj', filaInicio: '05:20', filaIntervaloMinutos: 60 });
+  fs.writeFileSync(arq, conteudo, 'utf8');
+  const r = rodarPs(`& ${psStr(INSTALAR_PS1)} -Simular -Config ${psStr(arq)} -Inicio 07:10 -IntervaloMinutos 15`);
+  assert.equal(r.status, 0, r.stderr);
+  const j = JSON.parse(r.stdout.trim());
+  assert.equal(j.inicio, '07:10');
+  assert.equal(j.intervaloMinutos, 15);
+  // só um dos dois: o outro fica como está no config.json
+  const r2 = rodarPs(`& ${psStr(INSTALAR_PS1)} -Simular -Config ${psStr(arq)} -IntervaloMinutos 20`);
+  assert.equal(r2.status, 0, r2.stderr);
+  assert.deepEqual((({ inicio, intervaloMinutos }) => ({ inicio, intervaloMinutos }))(JSON.parse(r2.stdout.trim())), { inicio: '05:20', intervaloMinutos: 20 });
+  assert.equal(fs.readFileSync(arq, 'utf8'), conteudo);
+});
+
+test('instalador como o widget chama (-File, -Inicio inválido): falha sem gravar, e a mensagem sai legível', () => {
+  const dir = tmp();
+  const arq = path.join(dir, 'config.json');
+  const conteudo = JSON.stringify({ projeto: 'C:/x/Proj', filaInicio: '05:20', filaIntervaloMinutos: 60 });
+  fs.writeFileSync(arq, conteudo, 'utf8');
+  const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', INSTALAR_PS1, '-Config', arq, '-Inicio', '5h20', '-IntervaloMinutos', '60'], { encoding: 'utf8' });
+  assert.notEqual(r.status, 0);
+  assert.equal(fs.readFileSync(arq, 'utf8'), conteudo, 'config.json mudou');
+  assert.ok(!fs.existsSync(arq + '.bak'), 'criou .bak sem gravar');
+  const msg = rodarPs(`. ${psStr(AGENDA_PS1)}\nGet-FilaErroTexto ${psStr(r.stderr)}`).stdout.trim();
+  assert.match(msg, /^filaInicio invalido no config\.json: '5h20'/);
+});
+
+test('Get-FilaErroTexto: primeira linha útil, sem "arquivo.ps1 :", e CLIXML', () => {
+  const clixml = '#< CLIXML\r\n<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04"><S S="Error">filaInicio invalido &amp; mais_x000D__x000A_</S><S S="Error">No linha 3_x000D__x000A_</S></Objs>';
+  const casos = [
+    ['\r\n  Algo deu errado\r\nNo C:\\x\\y.ps1:12 caractere:5\r\n+ throw', 'Algo deu errado'],
+    ['C:\\Users\\x\\fila\\agenda.ps1 : filaIntervaloMinutos invalido', 'filaIntervaloMinutos invalido'],
+    [clixml, 'filaInicio invalido & mais'],
+    ['', '?'],
+  ];
+  const r = rodarPs(`. ${psStr(AGENDA_PS1)}\nConvertTo-Json -Compress -InputObject @(${casos.map(([e]) => `(Get-FilaErroTexto ${psStr(e)})`).join(', ')})`);
+  assert.deepEqual(JSON.parse(r.stdout.trim()), casos.map(([, s]) => s));
+});
+
 test('arquivos .ps1 da agenda só com ASCII (PowerShell 5.1)', () => {
   for (const f of [AGENDA_PS1, INSTALAR_PS1]) {
     const buf = fs.readFileSync(f);

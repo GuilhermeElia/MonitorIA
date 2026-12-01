@@ -137,5 +137,19 @@
   "config.restaurarPergunta": "¿Volver toda la configuración a los valores predeterminados?\n\nPendientes y cola vuelven a ocultarse (la programación de la cola en Windows no cambia).",
   "config.fechar": "Cerrar",
   "config.semExe": "No encontré MonitorClaude.exe. Ejecuta build.ps1 de la carpeta exe de MonitorIA.",
-  "config.erroAtalho": "No pude cambiar el acceso directo de Inicio de Windows."
+  "config.erroAtalho": "No pude cambiar el acceso directo de Inicio de Windows.",
+  "config.fila": "COLA AUTOMÁTICA",
+  "config.filaInicio": "Empieza a las",
+  "config.filaIntervalo": "Repite cada",
+  "config.filaUmaVez": "1 vez al día",
+  "config.filaProxima": "Próxima ejecución: {0}",
+  "config.filaDesligada": "Automático apagado: actívalo en la pestaña Cola para que corra en el horario.",
+  "config.filaSemTarefa": "Todavía no hay programación: elige un horario para crearla.",
+  "config.filaSemProjeto": "Para usar la cola, indica \"projeto\" en el config.json de MonitorIA.",
+  "config.filaSalvando": "Guardando en el Programador de tareas de Windows…",
+  "config.filaTestar": "Empezar en 2 min (para probar)",
+  "config.filaSalvo": "Horario de la cola guardado. Próxima ejecución: {0}.",
+  "config.filaErro": "No pude guardar el horario de la cola: {0}",
+  "config.filaInvalido": "Horario inválido. Usa HH:mm, por ejemplo 05:20.",
+  "config.filaOcupado": "Todavía guardando el horario anterior. Espera unos segundos."
 }

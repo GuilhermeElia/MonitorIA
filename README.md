@@ -146,7 +146,8 @@ Fica na raiz do MonitorIA e **não vai para o git**. Modelo: `config.example.jso
 
 - O arquivo pode ser salvo pelo Bloco de Notas (com BOM): é lido normalmente.
 - O servidor e o widget leem o `config.json` **ao abrir**. Mudou? Feche o widget (botão direito → **Sair**, ou pelo ícone da bandeja) e abra de novo.
-- Mudou o projeto, o nome da tarefa ou o horário? Rode `fila\instalar-agendamento.ps1` de novo (a tarefa é recriada e continua ligada ou desligada como estava). Para tirar a tarefa antiga, use `-Remover` **antes** de trocar o nome.
+- O horário da fila também muda pela engrenagem do widget (**Fila automática**), que grava o `config.json` e recria a tarefa sozinha.
+- Mudou o projeto, o nome da tarefa ou o horário à mão? Rode `fila\instalar-agendamento.ps1` de novo (a tarefa é recriada e continua ligada ou desligada como estava). Para tirar a tarefa antiga, use `-Remover` **antes** de trocar o nome.
 - JSON inválido: o servidor escreve o erro no console e segue sem fila.
 
 ---
@@ -212,6 +213,7 @@ Engrenagem no cabeçalho (ou botão direito no widget / na bandeja → **Configu
 | O que mostrar | Afazeres e fila automática | desligado |
 | | Uso do plano (barras de 5 h e semana) / Agente trabalhando agora | ligados |
 | | Animações (bolinhas pulsando) | ligado |
+| Fila automática (aparece com afazeres e fila ligados) | Começa às (HH:mm) e Repete a cada (5 min a 1x por dia), com a próxima execução; "Começar daqui a 2 min" para testar. Grava `filaInicio`/`filaIntervaloMinutos` no `config.json` e recria a tarefa agendada | 00:00, a cada 1 h |
 | Avisos | Quando um chat terminar / precisar de você | ligados |
 | | Tocar som / Usar o balão do Windows em vez do claudezinho | desligados |
 | Janela | Sempre por cima | ligado |
@@ -455,7 +457,7 @@ extension/              extensão do Chrome (manifest v3) e gerador dos ícones
 fila/
   rodar-fila.mjs        escolhe e roda as tarefas (claude -p), contas, pausar/cancelar
   rodar-fila.ps1        ponto de entrada da tarefa agendada (acha o Node)
-  instalar-agendamento.ps1  cria/remove a tarefa agendada (-Simular só mostra o horário)
+  instalar-agendamento.ps1  cria/remove a tarefa agendada (-Simular só mostra; -Inicio/-IntervaloMinutos grava o horário)
   agenda.ps1            horário da fila: valida filaInicio/filaIntervaloMinutos e calcula a próxima execução
   acompanhar-fila.mjs   acompanha ao vivo as sessões da fila
   prompt-fila.md        instruções genéricas do modo automático

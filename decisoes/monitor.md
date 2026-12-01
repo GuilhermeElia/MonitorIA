@@ -60,6 +60,7 @@
   - tamanho 90/100/110/125% (padrão 100%); largura compacta/normal/larga (260/296/360, padrão normal); altura da lista baixa/média/alta (padrão média); opacidade do fundo 100/95/85/75% (padrão 95%);
   - **afazeres e fila automática: desligado por padrão.** Desligado, as abas Afazeres e Fila, a opção de fila no menu das contas e a consulta ao Agendador somem; a tarefa agendada da fila no Windows não é alterada;
   - uso do plano, agente trabalhando agora e animações: ligados;
+  - **fila automática** (só com afazeres e fila ligados): hora de início e intervalo da fila. Não ficam no estado do widget: vão para o `config.json` e para a tarefa agendada (ver `fila.md`, Agendamento);
   - avisos ao terminar e ao precisar do usuário: ligados; som do Windows e balão do Windows no lugar do claudezinho: desligados;
   - sempre por cima: ligado; abrir junto com o Windows: liga/desliga o atalho da pasta Inicialização.
   - "Restaurar o padrão" volta tudo, com confirmação.
