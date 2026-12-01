@@ -149,6 +149,15 @@ function Open-Url([string]$u) {
   if (-not $u) { return }
   try { Start-Process $u } catch { }
 }
+# relatorio e fila.md: so abre arquivo .md que existe (o caminho vem da fila.md, escrita pelo Claude; Start-Process
+# num .exe/.bat/.lnk executaria o arquivo). O servidor ja filtra; isto e a segunda barreira.
+function Open-Markdown([string]$p) {
+  if (-not $p -or $p -notmatch '\.md$' -or -not (Test-Path -LiteralPath $p -PathType Leaf)) {
+    Show-Toast 'Arquivo nao encontrado (so abro .md da pasta de relatorios).' 'Warning' 'Fila'
+    return
+  }
+  try { Start-Process -FilePath $p } catch { }
+}
 function Get-VsCodeUrl([string]$id) { return "vscode://anthropic.claude-code/open?session=$([uri]::EscapeDataString($id))" }
 
 function New-Dot([string]$color, [double]$size) {
@@ -1317,7 +1326,7 @@ function Start-Fila {
   } catch { Show-Toast 'Nao consegui rodar a fila. Confira fila\rodar-fila.ps1 do MonitorIA.' 'Warning' 'Fila' }
 }
 function Open-Fila {
-  if ($script:data -and $script:data.fila -and $script:data.fila.file) { Open-Url ([string]$script:data.fila.file) }
+  if ($script:data -and $script:data.fila -and $script:data.fila.file) { Open-Markdown ([string]$script:data.fila.file) }
   else { Show-Toast 'Nao achei a fila (tarefas/fila.md do projeto no config.json).' 'Warning' 'Fila' }
 }
 
@@ -1750,7 +1759,7 @@ function New-FilaRow($e, [int]$nPend, [int]$rodando, $entries) {
     if ($info.relatorio -and ($st -eq 'pronto' -or $st -eq 'bloqueada')) {
       $sl.Cursor = [System.Windows.Input.Cursors]::Hand; $sl.ToolTip = $info.relatorio; $sl.Tag = $info
       $sl.TextDecorations = [System.Windows.TextDecorations]::Underline
-      $sl.Add_MouseLeftButtonUp({ param($s, $ev) $ev.Handled = $true; Open-Url $s.Tag.relatorio })
+      $sl.Add_MouseLeftButtonUp({ param($s, $ev) $ev.Handled = $true; Open-Markdown $s.Tag.relatorio })
     }
     $sp.Children.Add($sl) | Out-Null
   }
@@ -1830,7 +1839,7 @@ function New-FilaRow($e, [int]$nPend, [int]$rodando, $entries) {
   if ($st -eq 'pendente' -and $pos -gt 1) { $cm.Items.Add((New-MenuItem 'Subir na fila' $info { Send-FilaOp 'filaUp' $this.Tag.key | Out-Null })) | Out-Null }
   if ($st -eq 'pendente' -and $pos -lt $nPend) { $cm.Items.Add((New-MenuItem 'Descer na fila' $info { Send-FilaOp 'filaDown' $this.Tag.key | Out-Null })) | Out-Null }
   if ($st -eq 'pronto') { $cm.Items.Add((New-MenuItem 'Concluir (marca como feito)' $info { Complete-FilaEntry $this.Tag })) | Out-Null }
-  if ($info.relatorio) { $cm.Items.Add((New-MenuItem 'Abrir o relatorio' $info { Open-Url $this.Tag.relatorio })) | Out-Null }
+  if ($info.relatorio) { $cm.Items.Add((New-MenuItem 'Abrir o relatorio' $info { Open-Markdown $this.Tag.relatorio })) | Out-Null }
   if ($st -ne 'rodando') { $cm.Items.Add((New-MenuItem $(if ($info.key -like 'a:*') { 'Tirar da fila' } else { 'Excluir da fila' }) $info { Remove-FilaEntry $this.Tag })) | Out-Null }
   $cm.Items.Add((New-MenuItem 'Abrir a fila (fila.md)' $info { Open-Fila })) | Out-Null
   $row.ContextMenu = $cm

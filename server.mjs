@@ -69,6 +69,37 @@ async function loadPerfis() {
 }
 const TOKEN = LAN ? crypto.randomBytes(12).toString('hex') : null;
 
+/** Compara o token da URL em tempo constante (não vaza, pelo tempo de resposta, quantos caracteres batem). */
+function tokenConfere(k) {
+  if (!TOKEN || typeof k !== 'string') return false;
+  const a = Buffer.from(k);
+  const b = Buffer.from(TOKEN);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+/**
+ * Nomes pelos quais o servidor aceita ser chamado (cabeçalho Host, sem a porta). Fora do modo rede: só os locais.
+ * No modo rede: também os IPs e o nome desta máquina, relidos a cada minuto (o IP do Wi-Fi pode mudar).
+ */
+const HOSTS_LOCAIS = ['localhost', '127.0.0.1', '[::1]'];
+let hostsRede = { em: 0, lista: /** @type {string[]} */ ([]) };
+function hostsPermitidos() {
+  if (!LAN) return HOSTS_LOCAIS;
+  if (Date.now() - hostsRede.em > 60_000) {
+    const lista = [...HOSTS_LOCAIS, os.hostname().toLowerCase()];
+    for (const ifs of Object.values(os.networkInterfaces())) {
+      for (const i of ifs || []) lista.push(i.family === 'IPv6' ? `[${i.address.toLowerCase()}]` : i.address);
+    }
+    hostsRede = { em: Date.now(), lista };
+  }
+  return hostsRede.lista;
+}
+export function hostPermitido(hostHeader, permitidos = hostsPermitidos()) {
+  const h = String(hostHeader || '').toLowerCase().trim();
+  const m = h.match(/^(\[[0-9a-f:.%a-z]+\]|[^:]+)(?::\d+)?$/);
+  return !!m && !!m[1] && permitidos.includes(m[1]);
+}
+
 // Janela em que um chat sem resposta final ainda é considerado "trabalhando".
 const ACTIVE_MS = 90_000;
 // trabalho em segundo plano sem aviso de fim por mais que isso é ignorado (sessão reiniciada mata as tarefas sem avisar)
@@ -745,10 +776,21 @@ function textoDaLinha(line) {
     .trim();
 }
 
-/** Caminho do relatório linkado na linha (relatorios/xxx.md), ou null. */
-function relatorioDaLinha(line) {
+/**
+ * Caminho do relatório linkado na linha (relatorios/xxx.md), ou null. O widget abre esse caminho com o programa
+ * padrão do Windows, então só vale um .md que fique de fato dentro de tarefas/relatorios: um link como
+ * relatorios/../../x.exe (escrito por um Claude enganado por conteúdo malicioso) executaria o arquivo ao clicar.
+ */
+export function relatorioDaLinha(line, filaFile = FILA_FILE) {
+  if (!filaFile) return null;
   const m = line.match(/\]\((relatorios\/[^)\s]+)\)/);
-  return m && m[1] ? path.join(path.dirname(FILA_FILE), m[1]) : null;
+  if (!m || !m[1]) return null;
+  let rel = m[1];
+  try { rel = decodeURIComponent(rel); } catch { return null; }
+  const pasta = path.resolve(path.dirname(filaFile), 'relatorios');
+  const arq = path.resolve(path.dirname(filaFile), rel);
+  const dentro = arq.toLowerCase().startsWith(pasta.toLowerCase() + path.sep);
+  return dentro && /\.md$/i.test(arq) ? arq : null;
 }
 
 /**
@@ -1457,10 +1499,10 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', 'http://x');
     const ra = req.socket.remoteAddress || '';
     const loopback = ra === '127.0.0.1' || ra === '::1' || ra === '::ffff:127.0.0.1';
-    // contra DNS rebinding: fora do modo rede, só atende quem chama pelo nome local
-    const host = String(req.headers.host || '').toLowerCase();
-    if (!LAN && !/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host)) return send(res, 403, { error: 'Host não permitido' });
-    if (TOKEN && !loopback && url.searchParams.get('k') !== TOKEN) return send(res, 401, 'Token inválido. Use a URL completa exibida no terminal.', 'text/plain; charset=utf-8');
+    // contra DNS rebinding: só atende quem chama pelo nome local (e, no modo rede, pelo IP ou nome desta máquina).
+    // Um site malicioso que aponta o domínio dele para 127.0.0.1 chega aqui com Host = domínio dele e é barrado.
+    if (!hostPermitido(req.headers.host)) return send(res, 403, { error: 'Host não permitido' });
+    if (TOKEN && !loopback && !tokenConfere(url.searchParams.get('k'))) return send(res, 401, 'Token inválido. Use a URL completa exibida no terminal.', 'text/plain; charset=utf-8');
     if (url.pathname === '/' || url.pathname === '/index.html') {
       return send(res, 200, await fsp.readFile(INDEX), 'text/html; charset=utf-8');
     }
