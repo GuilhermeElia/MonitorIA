@@ -61,6 +61,22 @@ const cenarios = {
     toolUse('tu2', 'Bash', { command: 'grep ...' }),
     toolRes('tu2', 'linha 1\nAsync agent launched successfully.\nagentId: zz8', { stdout: 'x', stderr: '', interrupted: false }),
     endTurn('Achei.')],
+  // bug real: comando parado com TaskStop nao manda <task-notification>; o fim vem so no resultado do TaskStop
+  'comando-parado-taskstop': [user('roda'), ...cmdLaunch('tu1', 's1'), endTurn('Rodando.'),
+    toolUse('tu2', 'TaskStop', { task_id: 's1' }),
+    toolRes('tu2', '{"message":"Successfully stopped task: s1 (sleep 100)","task_id":"s1","task_type":"local_bash"}', { message: 'Successfully stopped task: s1 (sleep 100)', task_id: 's1', task_type: 'local_bash' }),
+    endTurn('Parei o comando.')],
+  // agente parado com TaskStop, sem toolUseResult (o id vem do input da chamada)
+  'agente-parado-taskstop': [user('faz'), ...agentLaunch('tu1', 's2', 'dev'), endTurn('Lancei.'),
+    toolUse('tu2', 'TaskStop', { task_id: 's2' }), toolRes('tu2', '{"message":"Successfully stopped task: s2"}', null), endTurn('Parei o agente.')],
+  // formato antigo: KillShell com shell_id
+  'comando-parado-killshell': [user('roda'), ...cmdLaunch('tu1', 's3'), endTurn('Rodando.'),
+    toolUse('tu2', 'KillShell', { shell_id: 's3' }), toolRes('tu2', 'Successfully killed shell: s3', null), endTurn('Parei.')],
+  // parar falhou (ex.: id errado): o comando continua pendente
+  'parar-falhou': [user('roda'), ...cmdLaunch('tu1', 's4'), endTurn('Rodando.'),
+    toolUse('tu2', 'TaskStop', { task_id: 's4' }),
+    { type: 'user', timestamp: ts(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu2', content: 'No task found with ID: s4', is_error: true }] } },
+    endTurn('Nao consegui parar.')],
   // chat normal sem nada em segundo plano
   'normal': [user('oi'), endTurn('oi!')],
 };
@@ -80,6 +96,10 @@ const esperado = {
   'aviso-enfileirado': ['done'],
   'dois-avisos-mesma-linha': ['working', /1 comando$/],
   'saida-cita-o-texto': ['done'],
+  'comando-parado-taskstop': ['done'],
+  'agente-parado-taskstop': ['done'],
+  'comando-parado-killshell': ['done'],
+  'parar-falhou': ['working', /1 comando$/],
   'normal': ['done'],
 };
 

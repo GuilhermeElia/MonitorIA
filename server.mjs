@@ -252,7 +252,7 @@ function processLine(st, line) {
       } else if (c.type === 'tool_use') {
         toolNames.push(c.name);
         st.toolCalls++;
-        st.pendingTools.set(c.id, { name: c.name, ts, summary: toolSummary(c.name, c.input) });
+        st.pendingTools.set(c.id, { name: c.name, ts, summary: toolSummary(c.name, c.input), stopTaskId: idDaTarefaParada(c.name, c.input) });
         pushEvent(st, { t: 'tool', ts, id: c.id, name: c.name, text: toolSummary(c.name, c.input) });
       }
     }
@@ -290,6 +290,7 @@ function processLine(st, line) {
         const p = st.pendingTools.get(c.tool_use_id);
         st.pendingTools.delete(c.tool_use_id);
         trackBackgroundLaunch(st, o, c, p, ts);
+        trackBackgroundStop(st, o, c, p);
         if (c.is_error) pushEvent(st, { t: 'tool-error', ts, name: p ? p.name : '?', text: short(textOf(c.content) || (typeof c.content === 'string' ? c.content : ''), 300) });
       }
     }
@@ -348,6 +349,25 @@ function trackBackgroundLaunch(st, o, c, p, ts) {
   if (!id || c.is_error) return;
   if (!desc && p && p.summary) desc = p.summary;
   st.bgTasks.set(id, { kind, desc: short(desc, 120), t });
+}
+
+// Ferramentas que param uma tarefa em segundo plano. Parada assim, a tarefa não manda <task-notification>:
+// o fim vem só no resultado da própria ferramenta ("Successfully stopped task: <id>").
+const FERRAMENTAS_DE_PARAR = new Set(['TaskStop', 'KillShell', 'KillBash']);
+
+/** Id da tarefa que esta chamada para (task_id; shell_id no formato antigo), ou null. */
+function idDaTarefaParada(name, input) {
+  if (!FERRAMENTAS_DE_PARAR.has(name) || !input || typeof input !== 'object') return null;
+  const id = typeof input.task_id === 'string' && input.task_id.trim() ? input.task_id : input.shell_id;
+  return typeof id === 'string' && id.trim() ? id.trim() : null;
+}
+
+/** Parada bem-sucedida (TaskStop/KillShell): tira a tarefa das pendências. Parada com erro não muda nada. */
+function trackBackgroundStop(st, o, c, p) {
+  if (c.is_error || !p || !FERRAMENTAS_DE_PARAR.has(p.name)) return;
+  const r = o.toolUseResult && typeof o.toolUseResult === 'object' ? o.toolUseResult : null;
+  const id = (r && typeof r.task_id === 'string' && r.task_id) || p.stopTaskId;
+  if (id) st.bgTasks.delete(id.trim());
 }
 
 function pendingBackground(st, now) {

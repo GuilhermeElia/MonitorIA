@@ -15,6 +15,7 @@
 - O servidor lê, só para leitura, os históricos em `<pasta da conta>/projects` e serve API e painel em `127.0.0.1:4317`.
 - Cores: azul trabalhando, amarelo precisa do usuário, verde terminou.
 - **Terminou só quando terminou de verdade:** cada agente (`async_launched`) e comando (`backgroundTaskId`) lançado em segundo plano fica pendente até chegar o aviso de fim (`<task-notification>` com `<status>`, inclusive enfileirado no meio de um turno). Enquanto houver pendência, o chat fica azul com "Em segundo plano: N agente(s) / comando(s)".
+- Tarefa parada com `TaskStop` (ou `KillShell`/`KillBash`, formato antigo) não manda `<task-notification>`: a parada bem-sucedida tira a tarefa das pendências (id em `toolUseResult.task_id` ou no `task_id`/`shell_id` da chamada). Parada com erro não muda nada.
 - O texto "Command running in background with ID" só conta no começo do resultado e quando não há o registro estruturado (`toolUseResult`).
 - O Monitor do Claude Code (que só observa) não segura o chat.
 - Pendência sem aviso por mais de 6 h é ignorada.
