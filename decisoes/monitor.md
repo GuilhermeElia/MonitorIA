@@ -40,13 +40,38 @@
   - aparece quando um chat termina ("Oi! Terminei") ou passa a precisar do usuário ("Oi! Preciso de você", borda dourada), com o nome do chat e o projeto;
   - aparece com o widget aberto, encolhido, na borda ou minimizado; com o widget oculto, no canto da tela;
   - clique abre o chat; botão direito fecha; some em ~8 s (parado com o mouse em cima); no máximo 3 empilhados;
-  - o balão da bandeja fica só de reserva;
+  - o balão da bandeja fica de reserva (ou no lugar do claudezinho, se escolhido nas configurações);
   - exemplo no menu: "Testar o oi do claudezinho".
 - **Executável:**
   - `MonitorClaude.exe`, compilado por `exe/build.ps1` com o `csc` do .NET Framework, roda o `widget.ps1` no próprio processo, então a janela aparece na barra de tarefas e pode ser fixada;
   - abrir de novo só traz a janela para a frente;
   - o build cria os atalhos "Monitor do Claude" no Menu Iniciar e na Inicialização do Windows;
   - o `widget.vbs` chama o exe quando ele existe.
+
+## Configurações do widget (2026-12-01)
+
+- Engrenagem no cabeçalho, ao lado do botão de encolher, e item "Configurações" no botão direito do widget e na bandeja. A tela de configurações ocupa a lista; clicar numa aba ou em "Fechar" volta.
+- Opções de escolha (tema, idioma, tamanho, largura, altura, opacidade) em **lista suspensa**: nome à esquerda; à direita o valor atual com a setinha, e o clique abre as opções com a atual marcada. Todas as listas com a mesma largura. Opções de ligar/desligar em chavinha.
+- Cada mudança vale na hora e fica salva na chave `cfg` de `%LOCALAPPDATA%\claude-chat-widget.json`; ao reabrir, volta igual. Valor inválido ou ausente no arquivo volta ao padrão. Gravação atômica (temporário + troca).
+- **Opções e padrões:**
+  - tema: escuro (padrão), claro ou igual ao Windows (acompanha a mudança do Windows com o widget aberto);
+  - idioma: igual ao Windows (padrão), português, inglês ou espanhol;
+  - tamanho 90/100/110/125% (padrão 100%); largura compacta/normal/larga (260/296/360, padrão normal); altura da lista baixa/média/alta (padrão média); opacidade do fundo 100/95/85/75% (padrão 95%);
+  - **afazeres e fila automática: desligado por padrão.** Desligado, as abas Afazeres e Fila, a opção de fila no menu das contas e a consulta ao Agendador somem; a tarefa agendada da fila no Windows não é alterada;
+  - uso do plano, agente trabalhando agora e animações: ligados;
+  - avisos ao terminar e ao precisar do usuário: ligados; som do Windows e balão do Windows no lugar do claudezinho: desligados;
+  - sempre por cima: ligado; abrir junto com o Windows: liga/desliga o atalho da pasta Inicialização.
+  - "Restaurar o padrão" volta tudo, com confirmação.
+- **Tema claro:** as cores ficam só nas paletas `escuro` e `claro` do `widget.ps1`; no claro, as cores de status são mais escuras para ter contraste no fundo branco.
+- **Cabeçalho que cabe na largura:** o cabeçalho tem a largura escolhida. Se as abas com nome não cabem, a aba aberta fica com nome e as outras viram símbolo + contagem (bolinha na cor para chats, glifo para Afazeres e Fila, nome no tooltip); se ainda não cabe, todas viram símbolo. Na largura compacta, a barrinha encolhida mostra só o uso de 5 h; a semana vai para o tooltip.
+
+## Idiomas do widget (2026-12-01)
+
+- Textos do widget em `i18n/<idioma>.json` (UTF-8): `pt-BR` (base), `en`, `es`. No código, `T 'chave'`; `{0}`, `{1}` para valores.
+- Chave que falta num idioma usa o texto em português; chave que falta em tudo aparece como a própria chave.
+- "Igual ao Windows" segue o idioma da interface do Windows: português e espanhol têm arquivo próprio; qualquer outro vira inglês. Datas e números seguem o idioma.
+- Testes garantem que todo idioma tem as mesmas chaves e os mesmos `{N}` do pt-BR, e que toda chave usada no widget existe.
+- **Fora do i18n por enquanto (próximo passo):** o conteúdo das abas Afazeres e Fila e o status dos chats que vem do servidor ("Trabalhando", "Precisa de você"...), que continuam em português.
 
 ## Contas do Claude (2026-11-30)
 

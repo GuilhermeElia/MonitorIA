@@ -3,7 +3,7 @@
 Monitor do desenvolvimento com IA no Windows: acompanha os chats do Claude Code, guarda afazeres e roda uma fila automática de tarefas de hora em hora. Visão completa, instalação e configuração no [README.md](README.md).
 
 - **Monitor de chats** (`server.mjs`, `index.html`): lê os históricos em `~/.claude*/projects` e serve a API e o painel em `127.0.0.1:4317`.
-- **Widget** (`widget.ps1`, `MonitorClaude.exe` via `exe/`): janela WPF com chats, uso por conta, contas, afazeres e fila.
+- **Widget** (`widget.ps1`, `MonitorClaude.exe` via `exe/`): janela WPF com chats, uso por conta, contas, afazeres e fila. Configurações na engrenagem (`widget-config.ps1`) e textos por idioma em `i18n/` (`widget-i18n.ps1`).
 - **Afazeres** (`afazer.mjs`, aba Afazeres): temas e planos, em `afazeres.json`.
 - **Fila automática** (`fila/`): roda `<projeto>/tarefas/fila.md` com `claude -p`, chamada pelo Agendador do Windows.
 - **Extensão do Chrome** (`extension/`).
@@ -39,7 +39,9 @@ O widget e o servidor rodam desta pasta (o caminho legado `~/.claude/tools/chat-
 ## Prevenção de erros (obrigatório)
 
 - **Sem dependências npm.** Só a biblioteca padrão do Node 20+, PowerShell 5.1 e .NET Framework. Precisa de algo novo? Escrever, não instalar.
-- **Arquivos `.ps1` só com ASCII.** O PowerShell 5.1 lê `.ps1` sem BOM como ANSI: acento quebra o script. No widget, acentos vêm de `[char]0x...` (ex.: `$script:OACUTE`).
+- **Arquivos `.ps1` só com ASCII.** O PowerShell 5.1 lê `.ps1` sem BOM como ANSI: acento quebra o script. Texto novo de interface do widget vai para `i18n/<idioma>.json` (UTF-8, todos os idiomas) e entra no código como `T 'chave'`; `[char]0x...` só no que ainda não foi migrado (abas Afazeres e Fila).
+- **Variáveis no nível do script do widget:** no PowerShell, `$x` solto no nível do script é a mesma variável que `$script:x` (sem diferença de maiúsculas). Antes de criar uma, conferir que o nome não existe (ex.: `$cfg` é a configuração do widget).
+- **Cores do widget só nas paletas** (`$script:PALETTES`, escuro e claro), aplicadas por `Set-Theme`. Cor nova entra nas duas.
 - **Nada da máquina ou de um projeto fixo no código:** caminhos de projeto vêm do `config.json` (`config.mjs`), e contas do `perfis.json`. Dados pessoais e locais ficam fora do git (ver `.gitignore`).
 - **Erros tratados sempre:** nada de `catch` vazio sem comentário dizendo por quê; mensagens claras em pt-BR para o usuário (toast no widget, `error` na API); a API não expõe detalhes internos.
 - **Escrita de arquivos de dados é atômica** (arquivo temporário + `rename`), porque servidor, widget, fila e Claude escrevem ao mesmo tempo.

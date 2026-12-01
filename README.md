@@ -190,8 +190,36 @@ Sem `perfis.json`, o monitor mostra só `~/.claude` e a fila usa a conta do ambi
 - **Uso:** barras de 5 h e da semana por conta. O valor vem da própria CLI e é atualizado de tempos em tempos.
 - **Aba na borda:** arraste o widget até a borda esquerda ou direita da tela (sem outro monitor daquele lado) e ele vira uma aba fininha, com contagem por cor e barra de uso. Clique abre; clicar fora ou `Esc` recolhe; arrastar para longe solta.
 - **"Oi" do claudezinho:** aparece ao lado do widget quando um chat termina ou precisa de você. Clique abre o chat; botão direito fecha. Para ver um exemplo: botão direito no widget → **Testar o oi do claudezinho**.
-- **Abas Afazeres e Fila:** ver as seções abaixo.
+- **Abas Afazeres e Fila:** vêm **desligadas**. Para usar, ligue em **Configurações → Afazeres e fila automática** (ver as seções abaixo). Desligar só esconde as abas: a tarefa agendada da fila no Windows não muda.
 - Posição, tamanho e preferências ficam em `%LOCALAPPDATA%\claude-chat-widget.json`. Erros de inicialização vão para `%LOCALAPPDATA%\claude-chat-widget.log`.
+
+### Configurações
+
+Engrenagem no cabeçalho (ou botão direito no widget / na bandeja → **Configurações**). Cada mudança vale na hora e fica salva (chave `cfg` do `claude-chat-widget.json`); ao reabrir, volta igual.
+
+| Grupo | Opção | Padrão |
+|---|---|---|
+| Aparência | Tema: Escuro, Claro ou Igual ao Windows (acompanha o modo do Windows sozinho) | Escuro |
+| | Idioma: Igual ao Windows, Português, English, Español | Igual ao Windows |
+| | Tamanho: 90%, 100%, 110%, 125% | 100% |
+| | Largura: Compacta, Normal, Larga | Normal |
+| | Altura da lista: Baixa, Média, Alta | Média |
+| | Opacidade do fundo: 100%, 95%, 85%, 75% | 95% |
+| O que mostrar | Afazeres e fila automática | desligado |
+| | Uso do plano (barras de 5 h e semana) / Agente trabalhando agora | ligados |
+| | Animações (bolinhas pulsando) | ligado |
+| Avisos | Quando um chat terminar / precisar de você | ligados |
+| | Tocar som / Usar o balão do Windows em vez do claudezinho | desligados |
+| Janela | Sempre por cima | ligado |
+| | Abrir junto com o Windows (atalho na pasta Inicialização) | como estiver |
+
+Quando as abas não cabem na largura escolhida (ex.: Compacta com Afazeres e Fila), a aba aberta fica com o nome e as outras viram símbolo + contagem (nome no tooltip). Na largura Compacta, a barrinha encolhida mostra só o uso de 5 h (a semana fica no tooltip).
+
+### Idiomas
+
+Os textos do widget ficam em `i18n/<idioma>.json` (`pt-BR`, `en`, `es`). O `pt-BR.json` é a base: chave que faltar em outro idioma aparece em português. Para um idioma novo: copiar o `pt-BR.json`, traduzir e incluir o código em `widget-i18n.ps1` (`$WIDGET_IDIOMAS` e `Get-WidgetLang`) e em `widget-config.ps1` (opções de `idioma`). Os testes conferem que todo idioma tem as mesmas chaves e os mesmos `{0}`.
+
+Ainda em português em qualquer idioma: o conteúdo das abas Afazeres e Fila e o status dos chats que vem do servidor ("Trabalhando", "Precisa de você"...).
 
 ---
 
@@ -408,6 +436,9 @@ config.mjs              leitura do config.json (servidor e fila)
 config.example.json     modelo do config.json
 index.html              painel web
 widget.ps1              widget WPF (PowerShell 5.1)
+widget-config.ps1       configurações do widget: padrões, validação e o arquivo de estado
+widget-i18n.ps1         idiomas do widget (escolha do idioma e leitura dos textos)
+i18n/                   textos do widget por idioma (pt-BR, en, es)
 widget.vbs              abre o widget sem console
 chat-monitor.cmd        só o servidor + navegador (aceita --lan)
 app.ico                 ícone do claudezinho

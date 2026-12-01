@@ -1,9 +1,10 @@
 # Widget flutuante dos chats do Claude Code (WPF nativo, sem dependencias).
 # Abas:  Atuando = azul (trabalhando) + amarelo (precisa de voce)  |  Finalizado = verde (terminou) + cinza (fechado)
 # Arrastar: segure no cabecalho. Botao no canto: encolhe / volta.
+# Engrenagem no cabecalho (ou botao direito > Configuracoes): tema claro/escuro, tamanho, avisos, afazeres e fila etc.
 # Soltar encostado na borda esquerda/direita da tela: vira uma aba na borda (clique abre, clique fora recolhe, arraste para soltar).
 # Clique num chat: abre ele no VS Code. Botao direito no chat: abrir no navegador (claude.ai/code).
-param([int]$Port = 4317, [switch]$DemoOi)
+param([int]$Port = 4317, [switch]$DemoOi, [switch]$AbrirConfig)
 
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms, System.Drawing, Microsoft.VisualBasic
 # Animacoes a 15 quadros/s (padrao do WPF e 60). Janela transparente e redesenhada por software: so as
@@ -29,17 +30,30 @@ $created = $false
 $script:mutex = New-Object System.Threading.Mutex($true, 'Local\ClaudeChatWidget', [ref]$created)
 if (-not $created) { exit 0 }
 
-# ---- cores ----
+# ---- cores e temas ----
+# As cores ficam nas paletas abaixo (uma por tema) e sao aplicadas por Set-Theme nas variaveis $script:FG, $script:C...
+# Nada de cor solta no resto do arquivo: cor nova entra nas duas paletas.
 $bc = New-Object System.Windows.Media.BrushConverter
 function New-Brush([string]$hex) { $b = $bc.ConvertFromString($hex); $b.Freeze(); return $b }
-$script:C = @{ yellow = New-Brush '#FACC15'; blue = New-Brush '#60A5FA'; green = New-Brush '#4ADE80'; gray = New-Brush '#78716C' }
-$script:Tint = @{ yellow = New-Brush '#33FACC15'; blue = New-Brush '#2660A5FA'; green = New-Brush '#334ADE80'; gray = New-Brush '#1A78716C' }
-$script:FG = New-Brush '#F5F5F4'
-$script:MUTED = New-Brush '#A8A29E'
-$script:HOVER = New-Brush '#14FFFFFF'
-$script:TABON = New-Brush '#24FFFFFF'
 $script:CLEAR = [System.Windows.Media.Brushes]::Transparent
 $script:TABCOLORS = @{ atuando = @('blue', 'yellow'); finalizado = @('green', 'gray') }
+# bg/bgHover sem alfa: a opacidade do fundo vem da configuracao. No claro, as cores de status sao mais escuras (contraste no branco).
+$script:PALETTES = @{
+  escuro = @{
+    yellow = '#FACC15'; blue = '#60A5FA'; green = '#4ADE80'; gray = '#78716C'; red = '#F87171'
+    tYellow = '#33FACC15'; tBlue = '#2660A5FA'; tGreen = '#334ADE80'; tGray = '#1A78716C'
+    fg = '#F5F5F4'; muted = '#A8A29E'; hover = '#14FFFFFF'; tabon = '#24FFFFFF'; track = '#2EFFFFFF'; input = '#1AFFFFFF'
+    onAccent = '#1A1A19'; knob = '#F5F5F4'; bg = '1A1A19'; bgHover = '2A2A28'; border = '#2EFFFFFF'; line = '#1FFFFFFF'
+    alert = '#80FACC15'; done = '#804ADE80'; shadow = 0.5
+  }
+  claro = @{
+    yellow = '#CA8A04'; blue = '#2563EB'; green = '#16A34A'; gray = '#A8A29E'; red = '#DC2626'
+    tYellow = '#29EAB308'; tBlue = '#1F3B82F6'; tGreen = '#2422C55E'; tGray = '#14A8A29E'
+    fg = '#1C1917'; muted = '#78716C'; hover = '#0F000000'; tabon = '#17000000'; track = '#1F000000'; input = '#0D000000'
+    onAccent = '#FFFFFF'; knob = '#FFFFFF'; bg = 'FAFAF9'; bgHover = 'EFEEEC'; border = '#26000000'; line = '#14000000'
+    alert = '#B3CA8A04'; done = '#9916A34A'; shadow = 0.22
+  }
+}
 
 # ---- janela ----
 [xml]$xaml = @'
@@ -50,8 +64,7 @@ $script:TABCOLORS = @{ atuando = @('blue', 'yellow'); finalizado = @('green', 'g
         SizeToContent="WidthAndHeight" FontFamily="Segoe UI Variable Text, Segoe UI"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
   <Grid>
-  <Border x:Name="Root" Margin="12" CornerRadius="14" Background="#F21A1A19"
-          BorderBrush="#2EFFFFFF" BorderThickness="1" Padding="6">
+  <Border x:Name="Root" Margin="12" CornerRadius="14" BorderThickness="1" Padding="6">
     <Border.Effect><DropShadowEffect BlurRadius="20" ShadowDepth="3" Opacity="0.5" Color="Black"/></Border.Effect>
     <StackPanel>
       <StackPanel x:Name="TopBar" Width="296" Margin="6,2,6,6" Cursor="SizeAll" Background="Transparent">
@@ -59,18 +72,24 @@ $script:TABCOLORS = @{ atuando = @('blue', 'yellow'); finalizado = @('green', 'g
         <StackPanel x:Name="Plans"/>
         <StackPanel x:Name="Agent" Orientation="Horizontal"/>
       </StackPanel>
-      <Border x:Name="TopLine" Height="1" Background="#1FFFFFFF" Margin="2,0,2,6"/>
+      <Border x:Name="TopLine" Height="1" Margin="2,0,2,6"/>
       <Grid x:Name="Header" Background="Transparent" Cursor="SizeAll" MinHeight="26">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*"/>
           <ColumnDefinition Width="Auto"/>
           <ColumnDefinition Width="Auto"/>
+          <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
         <StackPanel x:Name="Tabs" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center"/>
         <StackPanel x:Name="Counts" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0,2,0"/>
-        <Border x:Name="Toggle" Grid.Column="2" Width="26" Height="24" CornerRadius="7" Cursor="Hand"
-                Background="Transparent" Margin="4,0,0,0" VerticalAlignment="Center" ToolTip="Encolher / voltar">
-          <TextBlock x:Name="ToggleIcon" FontFamily="Segoe MDL2 Assets" FontSize="10" Foreground="#A8A29E"
+        <Border x:Name="Gear" Grid.Column="2" Width="26" Height="24" CornerRadius="7" Cursor="Hand"
+                Background="Transparent" Margin="2,0,0,0" VerticalAlignment="Center">
+          <TextBlock x:Name="GearIcon" FontFamily="Segoe MDL2 Assets" FontSize="11"
+                     HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+        <Border x:Name="Toggle" Grid.Column="3" Width="26" Height="24" CornerRadius="7" Cursor="Hand"
+                Background="Transparent" Margin="2,0,0,0" VerticalAlignment="Center" ToolTip="Encolher / voltar">
+          <TextBlock x:Name="ToggleIcon" FontFamily="Segoe MDL2 Assets" FontSize="10"
                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
         </Border>
       </Grid>
@@ -78,12 +97,11 @@ $script:TABCOLORS = @{ atuando = @('blue', 'yellow'); finalizado = @('green', 'g
         <ScrollViewer x:Name="Scroll" MaxHeight="470" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
           <StackPanel x:Name="List"/>
         </ScrollViewer>
-        <TextBlock x:Name="Empty" Foreground="#A8A29E" FontSize="12" Margin="8,6,8,4" TextWrapping="Wrap" Visibility="Collapsed"/>
+        <TextBlock x:Name="Empty" FontSize="12" Margin="8,6,8,4" TextWrapping="Wrap" Visibility="Collapsed"/>
       </StackPanel>
     </StackPanel>
   </Border>
-  <Border x:Name="DockTab" Visibility="Collapsed" Width="40" Margin="14,12,0,12" Background="#F21A1A19"
-          BorderBrush="#2EFFFFFF" BorderThickness="1,1,0,1" CornerRadius="12,0,0,12" Cursor="Hand"
+  <Border x:Name="DockTab" Visibility="Collapsed" Width="40" Margin="14,12,0,12" BorderThickness="1,1,0,1" CornerRadius="12,0,0,12" Cursor="Hand"
           Padding="0,10,6,10" HorizontalAlignment="Right">
     <Border.RenderTransform><TranslateTransform x:Name="DockShift" X="6"/></Border.RenderTransform>
     <Border.Effect><DropShadowEffect BlurRadius="14" ShadowDepth="0" Opacity="0.55" Color="Black"/></Border.Effect>
@@ -95,7 +113,7 @@ $script:TABCOLORS = @{ atuando = @('blue', 'yellow'); finalizado = @('green', 'g
 $script:win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
 # icone do claudezinho na barra de tarefas (app.ico, gerado por extension\gen-icons.mjs)
 try { $script:win.Icon = [System.Windows.Media.Imaging.BitmapFrame]::Create((New-Object System.Uri (Join-Path $here 'app.ico'))) } catch { $null = $_ }
-foreach ($n in 'Root', 'DockTab', 'DockShift', 'DockStack', 'Header', 'Tabs', 'Counts', 'Toggle', 'ToggleIcon', 'Body', 'List', 'Empty', 'TopBar', 'TopLine', 'PerfilBar', 'Plans', 'Agent') {
+foreach ($n in 'Root', 'DockTab', 'DockShift', 'DockStack', 'Header', 'Tabs', 'Counts', 'Gear', 'GearIcon', 'Toggle', 'ToggleIcon', 'Body', 'Scroll', 'List', 'Empty', 'TopBar', 'TopLine', 'PerfilBar', 'Plans', 'Agent') {
   Set-Variable -Scope Script -Name $n -Value $script:win.FindName($n)
 }
 $script:tab = 'atuando'
@@ -108,19 +126,33 @@ $script:dock = ''        # aba na borda: '' (solto) | 'left' | 'right'
 $script:dockTop = $null  # altura da aba na borda
 $script:peek = $false    # widget aberto a partir da aba
 
-# ---- estado salvo (posicao, aba, encolhido) ----
+# ---- estado salvo (posicao, aba, encolhido, configuracoes) ----
+. (Join-Path $here 'widget-config.ps1')
+. (Join-Path $here 'widget-i18n.ps1')
+$script:cfg = Get-WidgetCfgDefault
+$script:TX = @{}           # textos do idioma escolhido (i18n/<idioma>.json)
+$script:lang = 'pt-BR'
+$script:CULTURE = [Globalization.CultureInfo]::GetCultureInfo('pt-BR')   # datas e numeros no idioma
+# texto da interface no idioma escolhido: T 'chave' [valores para {0} {1}...]
+function T([string]$k) { return (Format-WidgetText $script:TX $k $args) }
+$script:cfgOpen = $false   # tela de configuracoes aberta (engrenagem)
 function Save-State {
   try {
-    @{ left = $script:win.Left; top = $script:win.Top; tab = $script:tab; collapsed = $script:collapsed; perfil = $script:perfilSel; dock = $script:dock; dockTop = $script:dockTop } |
-      ConvertTo-Json | Set-Content -Path $script:stateFile -Encoding UTF8
-  } catch { }
+    Write-WidgetState $script:stateFile ([ordered]@{
+        left = $script:win.Left; top = $script:win.Top; tab = $script:tab; collapsed = $script:collapsed; perfil = $script:perfilSel
+        dock = $script:dock; dockTop = $script:dockTop; cfg = $script:cfg
+      })
+  } catch {
+    $null = $_   # disco cheio ou arquivo preso: a posicao e as configuracoes so nao ficam salvas desta vez
+  }
 }
 $wa = [System.Windows.SystemParameters]::WorkArea
 $script:win.Left = $wa.Right - 340
 $script:win.Top = $wa.Top + 60
 try {
-  if (Test-Path $script:stateFile) {
-    $st = Get-Content $script:stateFile -Raw | ConvertFrom-Json
+  $st = Read-WidgetState $script:stateFile
+  if ($st) {
+    $script:cfg = ConvertTo-WidgetCfg $st.cfg
     $vl = [System.Windows.SystemParameters]::VirtualScreenLeft; $vt = [System.Windows.SystemParameters]::VirtualScreenTop
     $vw = [System.Windows.SystemParameters]::VirtualScreenWidth; $vh = [System.Windows.SystemParameters]::VirtualScreenHeight
     if ($null -ne $st.left -and $st.left -ge $vl -and $st.left -lt ($vl + $vw - 20) -and $st.top -ge $vt -and $st.top -lt ($vt + $vh - 40)) {
@@ -131,17 +163,90 @@ try {
     if ($st.perfil -and [string]$st.perfil -match '^[\w-]{1,32}$') { $script:perfilSel = [string]$st.perfil }
     if (@('left', 'right') -contains $st.dock) { $script:dock = [string]$st.dock; if ($null -ne $st.dockTop) { $script:dockTop = [double]$st.dockTop } }
   }
-} catch { }
+} catch {
+  $null = $_   # estado com valor estranho: abre na posicao e com as configuracoes padrao
+}
+
+# ---- tema e configuracoes aplicadas na janela ----
+$script:themeOn = ''   # tema aplicado agora ('escuro' | 'claro')
+function Set-Theme([string]$name) {
+  $p = $script:PALETTES[$name]
+  if (-not $p) { $name = 'escuro'; $p = $script:PALETTES.escuro }
+  $script:themeOn = $name
+  $script:C = @{ yellow = New-Brush $p.yellow; blue = New-Brush $p.blue; green = New-Brush $p.green; gray = New-Brush $p.gray }
+  $script:Tint = @{ yellow = New-Brush $p.tYellow; blue = New-Brush $p.tBlue; green = New-Brush $p.tGreen; gray = New-Brush $p.tGray }
+  $script:FG = New-Brush $p.fg
+  $script:MUTED = New-Brush $p.muted
+  $script:HOVER = New-Brush $p.hover
+  $script:TABON = New-Brush $p.tabon
+  $script:RED = New-Brush $p.red
+  $script:TRACK = New-Brush $p.track
+  $script:INPUTBG = New-Brush $p.input
+  $script:ON_ACCENT = New-Brush $p.onAccent
+  $script:KNOB = New-Brush $p.knob
+  $script:DOCK_ALERT = New-Brush $p.alert
+  $script:DOCK_BORDER = New-Brush $p.border
+  $script:OI_DONE = New-Brush $p.done
+  # fundo com a opacidade escolhida (alfa em hexa na frente da cor)
+  $alpha = '{0:X2}' -f [int][Math]::Round(255 * [int]$script:cfg.opacidade / 100)
+  $script:DOCK_BG = New-Brush ('#' + $alpha + $p.bg)
+  $script:DOCK_BG_HOVER = New-Brush ('#' + $alpha + $p.bgHover)
+  $script:Root.Background = $script:DOCK_BG; $script:Root.BorderBrush = $script:DOCK_BORDER
+  $script:DockTab.Background = $script:DOCK_BG; $script:DockTab.BorderBrush = $script:DOCK_BORDER
+  $script:TopLine.Background = New-Brush $p.line
+  $script:Empty.Foreground = $script:MUTED
+  $script:ToggleIcon.Foreground = $script:MUTED
+  foreach ($el in @($script:Root, $script:DockTab)) { if ($el.Effect) { $el.Effect.Opacity = [double]$p.shadow } }
+}
+
+# aplica tudo o que a configuracao muda na janela (tema, tamanho, largura, altura, por cima, fila)
+function Set-WidgetLook {
+  $novo = Get-WidgetLang $script:cfg ([Globalization.CultureInfo]::CurrentUICulture.Name)
+  if ($novo -ne $script:lang -or $script:TX.Count -eq 0) {
+    $script:lang = $novo
+    $script:TX = Read-WidgetI18n (Join-Path $here 'i18n') $novo
+    $script:CULTURE = Get-WidgetCulture $novo
+    $script:menusLang = ''   # menus refeitos no idioma novo (Update-Menus)
+  }
+  Set-Theme (Get-WidgetTheme $script:cfg (Test-WindowsLightTheme))
+  $s = [double]$script:cfg.escala / 100
+  $script:win.Content.LayoutTransform = $(if ($s -eq 1) { $null } else { New-Object System.Windows.Media.ScaleTransform($s, $s) })
+  $w = $script:WIDGET_LARGURA[[string]$script:cfg.largura]; if (-not $w) { $w = 296 }
+  $script:TopBar.Width = $w; $script:Body.Width = $w
+  $h = $script:WIDGET_ALTURA[[string]$script:cfg.altura]; if (-not $h) { $h = 470 }
+  $script:Scroll.MaxHeight = $h
+  $script:win.Topmost = [bool]$script:cfg.porCima
+  $script:bg.filaOn = [bool]$script:cfg.afazeresFila   # sem a fila, o loop de fundo nao consulta o Agendador
+  if (-not $script:cfg.afazeresFila -and @('afazeres', 'fila') -contains $script:tab) { $script:tab = 'atuando' }
+  $script:GearIcon.Foreground = $script:MUTED
+}
+
+# muda uma configuracao: salva na hora e redesenha tudo
+function Set-WidgetCfg([string]$key, $value) {
+  $ok = Test-WidgetCfgValue $key $value
+  if ($null -eq $ok) { return }
+  $script:cfg[$key] = $ok
+  Save-State
+  Update-WholeWidget
+}
+function Update-WholeWidget {
+  Set-WidgetLook
+  Update-Menus
+  $script:lastFrameSig = ''; $script:lastListSig = ''; $script:forceList = $true
+  Render
+  if ($script:dock) { $script:win.UpdateLayout(); Set-DockPosition }
+}
+Set-WidgetLook
 
 # ---- helpers ----
 function Get-Ago($since) {
   try {
     $t = if ($since -is [datetime]) { [DateTimeOffset]$since } else { [DateTimeOffset]::Parse([string]$since) }
     $s = ([DateTimeOffset]::Now - $t).TotalSeconds
-    if ($s -lt 60) { return 'agora' }
-    if ($s -lt 3600) { return ('{0} min' -f [math]::Floor($s / 60)) }
-    if ($s -lt 86400) { return ('{0} h' -f [math]::Floor($s / 3600)) }
-    return ('{0} d' -f [math]::Floor($s / 86400))
+    if ($s -lt 60) { return (T 'tempo.agora') }
+    if ($s -lt 3600) { return (T 'tempo.min' ([math]::Floor($s / 60))) }
+    if ($s -lt 86400) { return (T 'tempo.h' ([math]::Floor($s / 3600))) }
+    return (T 'tempo.d' ([math]::Floor($s / 86400)))
   } catch { return '' }
 }
 
@@ -163,7 +268,7 @@ function Get-VsCodeUrl([string]$id) { return "vscode://anthropic.claude-code/ope
 function New-Dot([string]$color, [double]$size) {
   $d = New-Object System.Windows.Shapes.Ellipse
   $d.Width = $size; $d.Height = $size; $d.Fill = $script:C[$color]
-  if ($color -eq 'blue') {
+  if ($color -eq 'blue' -and $script:cfg.animacoes) {
     $a = New-Object System.Windows.Media.Animation.DoubleAnimation(1.0, 0.25, [TimeSpan]::FromMilliseconds(900))
     $a.AutoReverse = $true
     $a.RepeatBehavior = [System.Windows.Media.Animation.RepeatBehavior]::Forever
@@ -209,7 +314,7 @@ function New-Row($it, [bool]$flash) {
   [System.Windows.Controls.Grid]::SetColumn($t, 0); $tl.Children.Add($t) | Out-Null
   if ($null -ne $it.pct5h) {
     $p = [double]$it.pct5h
-    $ptxt = if ($p -gt 0 -and $p -lt 1) { '<1%' } elseif ($p -lt 10) { $p.ToString('0.#', $script:PTBR) + '%' } else { ([Math]::Round($p)).ToString() + '%' }
+    $ptxt = if ($p -gt 0 -and $p -lt 1) { '<1%' } elseif ($p -lt 10) { $p.ToString('0.#', $script:CULTURE) + '%' } else { ([Math]::Round($p)).ToString() + '%' }
     $pb = if ($p -ge 50) { $script:RED } elseif ($p -ge 25) { $script:C.yellow } elseif ($p -ge 5) { $script:FG } else { $script:MUTED }
     $pt = New-Text $ptxt 11.5 $pb
     $pt.FontWeight = 'SemiBold'; $pt.Margin = New-Object System.Windows.Thickness(8, 0, 0, 0)
@@ -228,7 +333,7 @@ function New-Row($it, [bool]$flash) {
     $rp = New-Object System.Windows.Documents.Run([string]$it.profileName); $rp.Foreground = (Get-HexBrush $it.profileColor); $m.Inlines.Add($rp)
   }
   $extra = "  $D  $($it.project)  $D  $(Get-Ago $it.since)"
-  if ($it.workingSubs -gt 0) { $extra += "  $D  $($it.workingSubs) subagente(s)" }
+  if ($it.workingSubs -gt 0) { $extra += "  $D  " + (T 'chat.subagentes' $it.workingSubs) }
   $r2 = New-Object System.Windows.Documents.Run($extra); $r2.Foreground = $script:MUTED
   $m.Inlines.Add($r2)
   $sp.Children.Add($m) | Out-Null
@@ -248,11 +353,11 @@ function New-Row($it, [bool]$flash) {
   $row.Add_MouseLeftButtonUp({ Open-Url (Get-VsCodeUrl $this.Tag.id) })
 
   $cm = New-Object System.Windows.Controls.ContextMenu
-  $mi1 = New-Object System.Windows.Controls.MenuItem; $mi1.Header = 'Abrir no VS Code'; $mi1.Tag = $row.Tag
+  $mi1 = New-Object System.Windows.Controls.MenuItem; $mi1.Header = (T 'chat.abrirVscode'); $mi1.Tag = $row.Tag
   $mi1.Add_Click({ Open-Url (Get-VsCodeUrl $this.Tag.id) })
   $cm.Items.Add($mi1) | Out-Null
   if ($it.url) {
-    $mi2 = New-Object System.Windows.Controls.MenuItem; $mi2.Header = 'Abrir no navegador (claude.ai/code)'; $mi2.Tag = $row.Tag
+    $mi2 = New-Object System.Windows.Controls.MenuItem; $mi2.Header = (T 'chat.abrirWeb'); $mi2.Tag = $row.Tag
     $mi2.Add_Click({ Open-Url $this.Tag.web })
     $cm.Items.Add($mi2) | Out-Null
   }
@@ -260,26 +365,46 @@ function New-Row($it, [bool]$flash) {
   return $row
 }
 
-function New-Tab([string]$key, [string]$label, [int]$count) {
+# aba do cabecalho. $icon: so o simbolo + a contagem (nome no tooltip), para caber no widget estreito.
+# Simbolo: bolinha na cor da aba (chats) ou glifo (afazeres, fila).
+function New-Tab([string]$key, [string]$label, [int]$count, [bool]$icon = $false, [string]$dot = '') {
   $b = New-Object System.Windows.Controls.Border
   $b.CornerRadius = New-Object System.Windows.CornerRadius(8)
-  $b.Padding = New-Object System.Windows.Thickness(8, 3, 8, 4)
-  $b.Margin = New-Object System.Windows.Thickness(0, 0, 4, 0)
+  $b.Padding = $(if ($icon) { New-Object System.Windows.Thickness(7, 3, 7, 4) } else { New-Object System.Windows.Thickness(8, 3, 8, 4) })
+  $b.Margin = New-Object System.Windows.Thickness(0, 0, $(if ($icon) { 2 } else { 4 }), 0)
   $b.Cursor = [System.Windows.Input.Cursors]::Hand
-  $on = $script:tab -eq $key
+  $on = $script:tab -eq $key -and -not $script:cfgOpen
   $b.Background = $(if ($on) { $script:TABON } else { $script:CLEAR })
   $b.Tag = $key
+  [System.Windows.Automation.AutomationProperties]::SetName($b, $label)
   $p = New-Object System.Windows.Controls.StackPanel; $p.Orientation = 'Horizontal'
-  $t = New-Text $label 12 $(if ($on) { $script:FG } else { $script:MUTED })
-  $t.FontWeight = $(if ($on) { 'SemiBold' } else { 'Normal' })
-  $n = New-Text ([string]$count) 11 $script:MUTED
-  $n.Margin = New-Object System.Windows.Thickness(6, 0, 0, 0)
-  $p.Children.Add($t) | Out-Null; $p.Children.Add($n) | Out-Null
+  if ($icon) {
+    $b.ToolTip = $label
+    if ($dot) {
+      $sym = New-Object System.Windows.Shapes.Ellipse
+      $sym.Width = 8; $sym.Height = 8; $sym.Fill = $script:C[$dot]; $sym.VerticalAlignment = 'Center'
+    } else {
+      $sym = New-Text $(if ($key -eq 'fila') { $script:GLYPH_QUEUE } else { $script:GLYPH_CHECK }) 11 $(if ($on) { $script:FG } else { $script:MUTED })
+      $sym.FontFamily = New-Object System.Windows.Media.FontFamily('Segoe MDL2 Assets')
+    }
+    $p.Children.Add($sym) | Out-Null
+    $n = New-Text ([string]$count) 11.5 $(if ($on) { $script:FG } else { $script:MUTED })
+    if ($on) { $n.FontWeight = 'SemiBold' }
+    $n.Margin = New-Object System.Windows.Thickness(5, 0, 0, 0)
+    $p.Children.Add($n) | Out-Null
+  } else {
+    $t = New-Text $label 12 $(if ($on) { $script:FG } else { $script:MUTED })
+    $t.FontWeight = $(if ($on) { 'SemiBold' } else { 'Normal' })
+    $n = New-Text ([string]$count) 11 $script:MUTED
+    $n.Margin = New-Object System.Windows.Thickness(6, 0, 0, 0)
+    $p.Children.Add($t) | Out-Null; $p.Children.Add($n) | Out-Null
+  }
   $b.Child = $p
   $b.Add_MouseLeftButtonDown({
     param($s, $e)
     $e.Handled = $true
     $script:tab = $s.Tag
+    $script:cfgOpen = $false
     $script:lastFrameSig = ''; $script:lastListSig = ''
     Save-State
     Render
@@ -303,13 +428,10 @@ function Set-Counts($counts) {
 }
 
 # ---- barra superior: gasto do dia + agente atual ----
-$script:PTBR = [Globalization.CultureInfo]::GetCultureInfo('pt-BR')
 function Format-Usd($v) {
-  try { return 'US$ ' + ([double]$v).ToString('N2', $script:PTBR) } catch { return 'US$ --' }
+  try { return 'US$ ' + ([double]$v).ToString('N2', $script:CULTURE) } catch { return 'US$ --' }
 }
 
-$script:RED = New-Brush '#F87171'
-$script:TRACK = New-Brush '#2EFFFFFF'
 
 function Get-Level([int]$pct) {
   if ($pct -ge 85) { return $script:RED }
@@ -322,8 +444,8 @@ function Format-Reset($iso) {
   try {
     $t = if ($iso -is [datetime]) { [DateTimeOffset]$iso } else { [DateTimeOffset]::Parse([string]$iso) }
     $l = $t.ToLocalTime()
-    if ($l.Date -eq [DateTime]::Today) { return $l.ToString('HH:mm', $script:PTBR) }
-    return $l.ToString('ddd HH:mm', $script:PTBR)
+    if ($l.Date -eq [DateTime]::Today) { return $l.ToString('HH:mm', $script:CULTURE) }
+    return $l.ToString('ddd HH:mm', $script:CULTURE)
   } catch { return '' }
 }
 
@@ -391,15 +513,15 @@ function Get-PlanTip($pf, [bool]$multi) {
   $plan = $pf.plan
   $tip = ''
   if ($multi) { $tip += [string]$pf.nome + $(if ($pf.email) { " ($($pf.email))" } else { '' }) + "`n" }
-  $tip += 'Gasto hoje: ' + $(if ($null -ne $pf.spend) { Format-Usd $pf.spend.today } else { 'US$ --' })
-  $tip += "`n(estimativa pelo valor da API, somando todos os chats e subagentes" + $(if ($multi) { ' desta conta)' } else { ')' })
+  $tip += (T 'plano.gastoHoje' $(if ($null -ne $pf.spend) { Format-Usd $pf.spend.today } else { 'US$ --' }))
+  $tip += "`n" + $(if ($multi) { T 'plano.estimativaConta' } else { T 'plano.estimativa' })
   if ($plan) {
-    $tip += "`n`nReseta 5 horas: " + (Format-Reset $plan.session.resetsAt) + '   Semana: ' + (Format-Reset $plan.week.resetsAt)
-    $tip += "`nUso do plano lido em " + (Format-Reset $plan.at) + $(if ($plan.source -ne 'live') { ' (cache, pode estar defasado)' } else { '' })
+    $tip += "`n`n" + (T 'plano.reset' (Format-Reset $plan.session.resetsAt) (Format-Reset $plan.week.resetsAt))
+    $tip += "`n" + (T 'plano.lido' (Format-Reset $plan.at)) + $(if ($plan.source -ne 'live') { T 'plano.cache' } else { '' })
   } elseif ($multi -and -not $pf.email) {
-    $tip += "`n`nSem login nesta conta ainda. Bot$([char]0x00E3)o direito na sigla > Entrar (abre o terminal do login)."
+    $tip += "`n`n" + (T 'plano.semLogin')
   } else {
-    $tip += "`n`nUso do plano ainda nao carregou."
+    $tip += "`n`n" + (T 'plano.naoCarregou')
   }
   return $tip
 }
@@ -453,15 +575,13 @@ function Invoke-TrocarContas {
   $a = $profs[0]
   $b = @($profs | Where-Object { [string]$_.id -eq $script:perfilSel -and [string]$_.id -ne [string]$a.id })[0]
   if (-not $b) { $b = $profs[1] }
-  $ea = if ($a.email) { [string]$a.email } else { 'sem login' }
-  $eb = if ($b.email) { [string]$b.email } else { 'sem login' }
-  $txt = "Trocar os logins?`n`n$($a.nome): $ea  ->  $eb`n$($b.nome): $eb  ->  $ea`n`n" +
-    "Depois recarregue as duas janelas do VS Code (Ctrl+Shift+P > Recarregar a Janela) para os chats abertos usarem a conta nova.`n" +
-    "Os chats antigos continuam na janela onde estavam; muda so a assinatura usada."
-  $res = [System.Windows.MessageBox]::Show($script:win, $txt, 'Trocar contas', 'YesNo', 'Question')
+  $ea = if ($a.email) { [string]$a.email } else { T 'conta.semLogin' }
+  $eb = if ($b.email) { [string]$b.email } else { T 'conta.semLogin' }
+  $txt = T 'conta.trocarPergunta' ([string]$a.nome) $ea $eb ([string]$b.nome)
+  $res = [System.Windows.MessageBox]::Show($script:win, $txt, (T 'conta.trocarTitulo'), 'YesNo', 'Question')
   if ($res -ne 'Yes') { return }
   $r = Send-Api $script:apiTrocar @{ perfil = [string]$b.id }
-  if ($r.ok) { Show-Toast $r.msg 'Info' 'Contas trocadas' } else { Show-Toast $r.msg 'Warning' 'Trocar contas' }
+  if ($r.ok) { Show-Toast $r.msg 'Info' (T 'conta.trocadas') } else { Show-Toast $r.msg 'Warning' (T 'conta.trocarTitulo') }
   $script:lastFrameSig = ''
   try { Update-Widget } catch { }
 }
@@ -486,35 +606,37 @@ function Read-NomeConta([string]$pergunta, [string]$titulo, [string]$padrao) {
 # botao + : conta nova (pasta ~/.claude-contaN) e abre o terminal para o login
 function Invoke-NovaConta {
   $n = (Get-Profiles $script:data).Count + 1
-  $nome = Read-NomeConta "Nome da nova conta (aparece no monitor).`n`nDepois de criar, abre um terminal para voc$([char]0x00EA) fazer o login com a assinatura dela." 'Nova conta do Claude' "Conta $n"
+  $nome = Read-NomeConta (T 'conta.novaPergunta') (T 'conta.novaTitulo') (T 'conta.novaPadrao' $n)
   if (-not $nome) { return }
-  $r = Invoke-PerfilOp @{ op = 'criar'; nome = $nome } 'Nova conta'
+  $r = Invoke-PerfilOp @{ op = 'criar'; nome = $nome } (T 'conta.nova')
   if ($r.ok) { Select-Perfil '' }
 }
 
 # menu do botao direito na sigla de uma conta
 function New-PerfilMenu($pf, [bool]$principal) {
   $cm = New-Object System.Windows.Controls.ContextMenu
-  $cm.Items.Add((New-MenuItem 'Entrar / abrir o Claude desta conta (terminal)' ([string]$pf.id) {
-        Invoke-PerfilOp @{ op = 'entrar'; perfil = [string]$this.Tag } 'Contas' | Out-Null })) | Out-Null
-  $cm.Items.Add((New-MenuItem 'Renomear...' $pf {
+  $cm.Items.Add((New-MenuItem (T 'conta.entrar') ([string]$pf.id) {
+        Invoke-PerfilOp @{ op = 'entrar'; perfil = [string]$this.Tag } (T 'conta.contas') | Out-Null })) | Out-Null
+  $cm.Items.Add((New-MenuItem (T 'conta.renomear') $pf {
         $p = $this.Tag
-        $nome = Read-NomeConta 'Novo nome da conta:' 'Renomear conta' ([string]$p.nome)
-        if ($nome -and $nome -ne [string]$p.nome) { Invoke-PerfilOp @{ op = 'renomear'; perfil = [string]$p.id; nome = $nome } 'Contas' | Out-Null }
+        $nome = Read-NomeConta (T 'conta.renomearPergunta') (T 'conta.renomearTitulo') ([string]$p.nome)
+        if ($nome -and $nome -ne [string]$p.nome) { Invoke-PerfilOp @{ op = 'renomear'; perfil = [string]$p.id; nome = $nome } (T 'conta.contas') | Out-Null }
       })) | Out-Null
-  $mf = New-MenuItem "Usar na fila autom$($script:AACUTE)tica" $pf {
-    Invoke-PerfilOp @{ op = 'fila'; perfil = [string]$this.Tag.id; on = [bool]$this.IsChecked } 'Fila' | Out-Null
+  if ($script:cfg.afazeresFila) {
+    $mf = New-MenuItem (T 'conta.usarFila') $pf {
+      Invoke-PerfilOp @{ op = 'fila'; perfil = [string]$this.Tag.id; on = [bool]$this.IsChecked } 'Fila' | Out-Null
+    }
+    $mf.IsCheckable = $true; $mf.IsChecked = ($pf.fila -ne $false)
+    $mf.ToolTip = T 'conta.usarFilaTip'
+    $cm.Items.Add($mf) | Out-Null
   }
-  $mf.IsCheckable = $true; $mf.IsChecked = ($pf.fila -ne $false)
-  $mf.ToolTip = "A fila usa as contas marcadas, na ordem das siglas: come$([char]0x00E7)a na primeira e, se ela bater o limite de uso, continua na pr$($script:OACUTE)xima."
-  $cm.Items.Add($mf) | Out-Null
   if (-not $principal) {
     $cm.Items.Add((New-Object System.Windows.Controls.Separator)) | Out-Null
-    $cm.Items.Add((New-MenuItem 'Tirar da lista...' $pf {
+    $cm.Items.Add((New-MenuItem (T 'conta.tirar') $pf {
           $p = $this.Tag
-          $txt = "Tirar a $($p.nome) do monitor e da fila?`n`nA pasta dela (login e chats) fica guardada no disco; nada $([char]0x00E9) apagado."
-          if ([System.Windows.MessageBox]::Show($script:win, $txt, 'Tirar conta', 'YesNo', 'Question') -ne 'Yes') { return }
-          Invoke-PerfilOp @{ op = 'remover'; perfil = [string]$p.id } 'Contas' | Out-Null
+          $txt = T 'conta.tirarPergunta' ([string]$p.nome)
+          if ([System.Windows.MessageBox]::Show($script:win, $txt, (T 'conta.tirarTitulo'), 'YesNo', 'Question') -ne 'Yes') { return }
+          Invoke-PerfilOp @{ op = 'remover'; perfil = [string]$p.id } (T 'conta.contas') | Out-Null
         })) | Out-Null
   }
   return $cm
@@ -546,12 +668,12 @@ function Set-PerfilBar($profs) {
   $bar.Visibility = 'Visible'
   $bar.ColumnDefinitions.Add((New-Col 1 'Star')); $bar.ColumnDefinitions.Add((New-Col 1 'Auto'))
   $chips = New-Object System.Windows.Controls.StackPanel; $chips.Orientation = 'Horizontal'
-  if ($profs.Count -ge 2) { $chips.Children.Add((New-Chip '' 'Todas' $script:FG 'Mostrar todas as contas')) | Out-Null }
+  if ($profs.Count -ge 2) { $chips.Children.Add((New-Chip '' (T 'conta.todas') $script:FG (T 'conta.todasTip'))) | Out-Null }
   $i = 0
   foreach ($pf in $profs) {
-    $tip = [string]$pf.nome + $(if ($pf.email) { " ($($pf.email))" } else { ' (sem login)' })
-    if ($pf.fila -eq $false) { $tip += "`nFora da fila autom$($script:AACUTE)tica" }
-    $tip += "`nBot$([char]0x00E3)o direito: entrar, renomear, fila, tirar"
+    $tip = [string]$pf.nome + $(if ($pf.email) { " ($($pf.email))" } else { ' (' + (T 'conta.semLogin') + ')' })
+    if ($script:cfg.afazeresFila -and $pf.fila -eq $false) { $tip += "`n" + (T 'conta.foraFila') }
+    $tip += "`n" + $(if ($script:cfg.afazeresFila) { T 'conta.menuTipFila' } else { T 'conta.menuTip' })
     $chip = New-Chip ([string]$pf.id) ([string]$pf.sigla) (Get-HexBrush $pf.cor) $tip
     $chip.ContextMenu = New-PerfilMenu $pf ($i -eq 0)
     $chips.Children.Add($chip) | Out-Null
@@ -564,7 +686,7 @@ function Set-PerfilBar($profs) {
   $plus.Cursor = [System.Windows.Input.Cursors]::Hand
   $plus.Background = $script:CLEAR
   $plus.Child = (New-Text '+' 14 $script:MUTED)
-  $plus.ToolTip = "Nova conta do Claude`nCria a pasta dela e abre um terminal para o login."
+  $plus.ToolTip = T 'conta.novaTip'
   $plus.Add_MouseEnter({ $this.Background = $script:HOVER })
   $plus.Add_MouseLeave({ $this.Background = $script:CLEAR })
   $plus.Add_MouseLeftButtonDown({ param($s, $e) $e.Handled = $true; Invoke-NovaConta })
@@ -580,12 +702,12 @@ function Set-PerfilBar($profs) {
   $sp = New-Object System.Windows.Controls.StackPanel; $sp.Orientation = 'Horizontal'
   $g = New-Text $script:GLYPH_SWAP 11 $script:FG; $g.FontFamily = 'Segoe MDL2 Assets'; $g.Margin = New-Object System.Windows.Thickness(0, 1, 6, 0)
   $sp.Children.Add($g) | Out-Null
-  $sp.Children.Add((New-Text 'Trocar' 11.5 $script:FG)) | Out-Null
+  $sp.Children.Add((New-Text (T 'conta.trocar') 11.5 $script:FG)) | Out-Null
   $sw.Child = $sp
   $a = $profs[0]
   $b = @($profs | Where-Object { [string]$_.id -eq $script:perfilSel -and [string]$_.id -ne [string]$a.id })[0]
   if (-not $b) { $b = $profs[1] }
-  $sw.ToolTip = "Trocar os logins entre $($a.nome) e $($b.nome).`nA janela de cada conta passa a usar a assinatura da outra (recarregue as janelas depois)."
+  $sw.ToolTip = T 'conta.trocarTip' ([string]$a.nome) ([string]$b.nome)
   $sw.Add_MouseEnter({ $this.Background = $script:HOVER })
   $sw.Add_MouseLeave({ $this.Background = $script:CLEAR })
   $sw.Add_MouseLeftButtonDown({ param($s, $e) $e.Handled = $true; Invoke-TrocarContas })
@@ -598,6 +720,13 @@ function Set-TopBar($data) {
   Set-PerfilBar $all
   $profs = Get-ShownProfiles $all
   $script:Plans.Children.Clear()
+  $script:Plans.Visibility = $(if ($script:cfg.mostrarPlano) { 'Visible' } else { 'Collapsed' })
+  $script:Agent.Visibility = $(if ($script:cfg.mostrarAgente) { 'Visible' } else { 'Collapsed' })
+  # nada para mostrar no topo (uma conta, sem plano e sem agente): some a faixa e a linha
+  $vazio = $script:PerfilBar.Visibility -ne 'Visible' -and -not $script:cfg.mostrarPlano -and -not $script:cfg.mostrarAgente
+  $script:TopBar.Visibility = $(if ($vazio) { 'Collapsed' } else { 'Visible' })
+  $script:TopLine.Visibility = $script:TopBar.Visibility
+  if (-not $script:cfg.mostrarPlano) { $profs = @() }
   $i = 0
   foreach ($pf in $profs) {
     $plan = $pf.plan
@@ -609,17 +738,17 @@ function Set-TopBar($data) {
       $h.Margin = New-Object System.Windows.Thickness(0, $(if ($i -gt 0) { 2 } else { 0 }), 0, 3)
       $rn = New-Object System.Windows.Documents.Run([string]$pf.nome); $rn.Foreground = (Get-HexBrush $pf.cor); $rn.FontWeight = 'SemiBold'
       $h.Inlines.Add($rn)
-      $mail = if ($pf.email) { [string]$pf.email } else { 'sem login' }
+      $mail = if ($pf.email) { [string]$pf.email } else { T 'conta.semLogin' }
       $re = New-Object System.Windows.Documents.Run("  $($script:DOT)  $mail"); $re.Foreground = $script:MUTED
       $h.Inlines.Add($re)
       $h.ToolTip = $tip
       $script:Plans.Children.Add($h) | Out-Null
     }
     $g1 = New-Object System.Windows.Controls.Grid; $g1.Margin = New-Object System.Windows.Thickness(0, 0, 0, 5)
-    Set-PlanRow $g1 '5 horas' $(if ($plan) { $plan.session } else { $null })
+    Set-PlanRow $g1 (T 'plano.5h') $(if ($plan) { $plan.session } else { $null })
     $g1.ToolTip = $tip
     $g2 = New-Object System.Windows.Controls.Grid; $g2.Margin = New-Object System.Windows.Thickness(0, 0, 0, 7)
-    Set-PlanRow $g2 'Semana' $(if ($plan) { $plan.week } else { $null })
+    Set-PlanRow $g2 (T 'plano.semana') $(if ($plan) { $plan.week } else { $null })
     $g2.ToolTip = $tip
     $script:Plans.Children.Add($g1) | Out-Null
     $script:Plans.Children.Add($g2) | Out-Null
@@ -629,7 +758,7 @@ function Set-TopBar($data) {
   $script:Agent.Children.Clear()
   $cur = if ($data) { $data.current } else { $null }
   if (-not $cur) {
-    $script:Agent.Children.Add((New-Text 'nenhum agente trabalhando' 11.5 $script:MUTED)) | Out-Null
+    $script:Agent.Children.Add((New-Text (T 'agente.nenhum') 11.5 $script:MUTED)) | Out-Null
     $script:Agent.ToolTip = $null
     return
   }
@@ -642,8 +771,8 @@ function Set-TopBar($data) {
   if ($cur.others -gt 0) { $r3 = New-Object System.Windows.Documents.Run("  +$($cur.others)"); $r3.Foreground = $script:C.blue; $t.Inlines.Add($r3) }
   $script:Agent.Children.Add($d) | Out-Null
   $script:Agent.Children.Add($t) | Out-Null
-  $tip = "Agora: $($cur.agent) - $($cur.task)`nChat: $($cur.chat)"
-  if ($cur.others -gt 0) { $tip += "`nMais $($cur.others) agente(s) trabalhando" }
+  $tip = (T 'agente.agora' ([string]$cur.agent) ([string]$cur.task)) + "`n" + (T 'agente.chat' ([string]$cur.chat))
+  if ($cur.others -gt 0) { $tip += "`n" + (T 'agente.mais' $cur.others) }
   $script:Agent.ToolTip = $tip
 }
 
@@ -677,10 +806,6 @@ $Header.Add_MouseLeftButtonDown({
 # Arrastar a aba para longe da borda (ou arrastar o widget aberto) solta de novo.
 $script:DOCK_SNAP = 6        # distancia da borda (px) que ja conta como "encostou"
 $script:DOCK_PEEK = 6        # quanto da aba fica escondido fora da tela (aparece no hover)
-$script:DOCK_ALERT = New-Brush '#80FACC15'
-$script:DOCK_BORDER = New-Brush '#2EFFFFFF'
-$script:DOCK_BG = New-Brush '#F21A1A19'
-$script:DOCK_BG_HOVER = New-Brush '#F22A2A28'
 
 function Test-DockTab { return [bool]($script:dock -and -not $script:peek) }
 function Test-Collapsed { return [bool]($script:collapsed -and -not $script:dock) }
@@ -903,7 +1028,6 @@ function Set-ClaudinhoWave($cl, [bool]$raised) {
 # Janela propria ao lado do widget (aberto, encolhido ou aba na borda); com o widget oculto, no canto da tela.
 # Acena, mostra o chat e some sozinho em ~8 s (parado com o mouse em cima). Clique abre o chat; botao direito fecha.
 $script:ois = New-Object System.Collections.ArrayList
-$script:OI_DONE = New-Brush '#804ADE80'
 
 function Get-OiAnchor {
   if ($script:win.IsVisible -and $script:win.WindowState -ne 'Minimized' -and $script:win.ActualWidth -gt 0) {
@@ -942,6 +1066,8 @@ function Show-Oi($it) {
 
   $root = New-Object System.Windows.Controls.StackPanel
   $root.Orientation = 'Horizontal'; $root.Margin = New-Object System.Windows.Thickness(10)
+  $zoom = [double]$script:cfg.escala / 100
+  if ($zoom -ne 1) { $root.LayoutTransform = New-Object System.Windows.Media.ScaleTransform($zoom, $zoom) }
   $shift = New-Object System.Windows.Media.TranslateTransform
   $root.RenderTransform = $shift
 
@@ -962,7 +1088,7 @@ function Show-Oi($it) {
   $fx.BlurRadius = 14; $fx.ShadowDepth = 2; $fx.Opacity = 0.5; $fx.Color = [System.Windows.Media.Colors]::Black
   $bub.Effect = $fx
   $sp = New-Object System.Windows.Controls.StackPanel
-  $t1 = New-Text $(if ($need) { 'Oi! Preciso de voc' + [char]0x00EA } else { 'Oi! Terminei' }) 13 $script:FG
+  $t1 = New-Text $(if ($need) { T 'oi.preciso' } else { T 'oi.terminei' }) 13 $script:FG
   $t1.FontWeight = 'SemiBold'
   $t2 = New-Text ([string]$it.title) 12 $script:FG
   $t2.TextTrimming = 'CharacterEllipsis'; $t2.MaxWidth = 240; $t2.Margin = New-Object System.Windows.Thickness(0, 2, 0, 0)
@@ -1045,8 +1171,9 @@ function Close-Oi($w) {
 }
 
 function Show-OiDemo {
-  Show-Oi ([pscustomobject]@{ id = ''; color = 'green'; title = 'Exemplo: aba minimizada nos cantos'; label = 'Terminou'; project = 'MeuProjeto'; profileName = '' })
-  Show-Oi ([pscustomobject]@{ id = ''; color = 'yellow'; title = 'Exemplo: pergunta sobre o design'; label = 'Precisa de voce'; project = 'MeuProjeto'; profileName = '' })
+  # passa pelo Show-Alert: respeita som e balao das configuracoes
+  Show-Alert ([pscustomobject]@{ id = ''; color = 'green'; title = (T 'oi.exemploTerminou'); label = (T 'oi.labelTerminou'); project = (T 'oi.projeto'); profileName = '' })
+  if (-not $script:cfg.balao) { Show-Alert ([pscustomobject]@{ id = ''; color = 'yellow'; title = (T 'oi.exemploPrecisa'); label = (T 'oi.labelPrecisa'); project = (T 'oi.projeto'); profileName = '' }) }
 }
 
 # conteudo da aba: icone, contagens por cor (amarelo pulsa = precisa de voce) e barrinhas do uso de 5 h
@@ -1058,19 +1185,19 @@ function Build-DockTab($data, $items) {
   $st.Children.Add($cl.view) | Out-Null
   $cnt = [ordered]@{ yellow = 0; blue = 0; green = 0 }
   foreach ($it in $items) { if ($cnt.Contains([string]$it.color)) { $cnt[[string]$it.color]++ } }
-  $names = @{ yellow = 'precisando de voce'; blue = 'trabalhando'; green = 'terminado(s)' }
-  $tip = 'Chats do Claude Code'
-  if (-not $data) { $tip += "`nLigando o servidor do painel..." }
+  $names = @{ yellow = 'dock.precisando'; blue = 'dock.trabalhando'; green = 'dock.terminados' }
+  $tip = T 'dock.titulo'
+  if (-not $data) { $tip += "`n" + (T 'vazio.ligando') }
   $any = $false
   foreach ($k in @($cnt.Keys)) {
     $n = [int]$cnt[$k]
     if ($n -le 0) { continue }
     $any = $true
-    $tip += "`n$n $($names[$k])"
+    $tip += "`n" + (T $names[$k] $n)
     $p = New-Object System.Windows.Controls.StackPanel
     $p.HorizontalAlignment = 'Center'; $p.Margin = New-Object System.Windows.Thickness(0, 9, 0, 0)
     $d = New-Dot $k 8; $d.HorizontalAlignment = 'Center'
-    if ($k -eq 'yellow') {
+    if ($k -eq 'yellow' -and $script:cfg.animacoes) {
       $a = New-Object System.Windows.Media.Animation.DoubleAnimation(1.0, 0.3, [TimeSpan]::FromMilliseconds(650))
       $a.AutoReverse = $true; $a.RepeatBehavior = [System.Windows.Media.Animation.RepeatBehavior]::Forever
       $d.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $a)
@@ -1083,7 +1210,7 @@ function Build-DockTab($data, $items) {
   if ($data -and -not $any) {
     $d = New-Dot 'gray' 6; $d.HorizontalAlignment = 'Center'; $d.Margin = New-Object System.Windows.Thickness(0, 10, 0, 0)
     $st.Children.Add($d) | Out-Null
-    $tip += "`nNada em andamento agora."
+    $tip += "`n" + (T 'vazio.atuando')
   }
   # uso do plano (5 h) em barrinhas verticais, uma por conta mostrada
   $allP = @(Get-Profiles $data)
@@ -1102,11 +1229,11 @@ function Build-DockTab($data, $items) {
       $fill.Height = [Math]::Max(2, 26 * $pct / 100); $fill.Background = Get-Level $pct
       $track.Child = $fill
       $bars.Children.Add($track) | Out-Null
-      $tip += "`n" + $(if ($multi) { "$($pf.sigla) " } else { '' }) + "5h $pct%" + $(if ($pf.plan.week) { "  $($script:DOT)  semana $([int]$pf.plan.week.percent)%" } else { '' })
+      $tip += "`n" + $(if ($multi) { "$($pf.sigla) " } else { '' }) + "5h $pct%" + $(if ($pf.plan.week) { "  $($script:DOT)  " + (T 'dock.semana') + " $([int]$pf.plan.week.percent)%" } else { '' })
     }
     $st.Children.Add($bars) | Out-Null
   }
-  $tip += "`n`nClique para abrir  $($script:DOT)  arraste para soltar da borda"
+  $tip += "`n`n" + (T 'dock.clique')
   $script:DockTab.ToolTip = $tip
   $script:DockTab.BorderBrush = $(if ($cnt['yellow'] -gt 0) { $script:DOCK_ALERT } else { $script:DOCK_BORDER })
 }
@@ -1119,7 +1246,6 @@ try {
   $bmp = New-Object System.Drawing.Bitmap $ms
   $script:tray.Icon = [System.Drawing.Icon]::FromHandle($bmp.GetHicon())
 } catch { $script:tray.Icon = [System.Drawing.SystemIcons]::Information }
-$script:tray.Text = 'Chats do Claude Code'
 $script:tray.Visible = $true
 $script:alertId = $null
 
@@ -1140,41 +1266,57 @@ $script:showEvt = $null
 try { $script:showEvt = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::AutoReset, 'Local\ClaudeChatWidgetShow') } catch { $script:showEvt = $null }
 function Stop-Widget { Save-State; $script:win.Close() }
 
-$menu = New-Object System.Windows.Forms.ContextMenuStrip
-$menu.Items.Add('Mostrar / ocultar', $null, { Switch-Widget }) | Out-Null
-$menu.Items.Add('Abrir painel completo', $null, { Open-Url $script:dash }) | Out-Null
-$menu.Items.Add('Sair', $null, { Stop-Widget }) | Out-Null
-$script:tray.ContextMenuStrip = $menu
 $script:tray.Add_MouseClick({ param($s, $e) if ($e.Button -eq [System.Windows.Forms.MouseButtons]::Left) { Switch-Widget } })
 $script:tray.Add_BalloonTipClicked({
   if (-not $script:win.IsVisible) { $script:win.Show() }
   if ($script:alertId) { Open-Url (Get-VsCodeUrl $script:alertId) }
 })
 
-# menu do botao direito no fundo do widget
-$cm = New-Object System.Windows.Controls.ContextMenu
-foreach ($pair in @(
-    @('Abrir painel completo', { Open-Url $script:dash }),
-    @('Ocultar (volta pelo icone da bandeja)', { $script:win.Hide() }),
-    @('Testar o oi do claudezinho', { Show-OiDemo }),
-    @('Sair', { Stop-Widget }))) {
-  $mi = New-Object System.Windows.Controls.MenuItem
-  $mi.Header = $pair[0]
-  $mi.Add_Click($pair[1])
-  $cm.Items.Add($mi) | Out-Null
+# menus da bandeja e do botao direito no fundo do widget; refeitos quando o idioma muda
+$script:menusLang = ''
+function Update-Menus {
+  if ($script:menusLang -eq $script:lang) { return }
+  $script:menusLang = $script:lang
+  $script:tray.Text = T 'dock.titulo'
+  $menu = New-Object System.Windows.Forms.ContextMenuStrip
+  $menu.Items.Add((T 'menu.mostrar'), $null, { Switch-Widget }) | Out-Null
+  $menu.Items.Add((T 'menu.painel'), $null, { Open-Url $script:dash }) | Out-Null
+  $menu.Items.Add((T 'menu.configBandeja'), $null, { if (-not $script:win.IsVisible) { $script:win.Show() }; Open-Config }) | Out-Null
+  $menu.Items.Add((T 'menu.sair'), $null, { Stop-Widget }) | Out-Null
+  $old = $script:tray.ContextMenuStrip
+  $script:tray.ContextMenuStrip = $menu
+  if ($old) { try { $old.Dispose() } catch { $null = $_ } }   # menu antigo ja fora de uso
+
+  $cm = New-Object System.Windows.Controls.ContextMenu
+  foreach ($pair in @(
+      @((T 'menu.config'), { Open-Config }),
+      @((T 'menu.painel'), { Open-Url $script:dash }),
+      @((T 'menu.ocultar'), { $script:win.Hide() }),
+      @((T 'menu.testarOi'), { Show-OiDemo }),
+      @((T 'menu.sair'), { Stop-Widget }))) {
+    $mi = New-Object System.Windows.Controls.MenuItem
+    $mi.Header = $pair[0]
+    $mi.Add_Click($pair[1])
+    $cm.Items.Add($mi) | Out-Null
+  }
+  $script:miUndock = New-Object System.Windows.Controls.MenuItem
+  $script:miUndock.Header = T 'menu.soltar'
+  $script:miUndock.Add_Click({ Set-Dock '' })
+  $cm.Items.Insert(0, $script:miUndock)
+  $cm.Add_Opened({ $script:miUndock.Visibility = $(if ($script:dock) { 'Visible' } else { 'Collapsed' }) })
+  $script:Root.ContextMenu = $cm
+  $script:DockTab.ContextMenu = $cm
 }
-$script:miUndock = New-Object System.Windows.Controls.MenuItem
-$script:miUndock.Header = 'Soltar da borda'
-$script:miUndock.Add_Click({ Set-Dock '' })
-$cm.Items.Insert(0, $script:miUndock)
-$cm.Add_Opened({ $script:miUndock.Visibility = $(if ($script:dock) { 'Visible' } else { 'Collapsed' }) })
-$Root.ContextMenu = $cm
-$DockTab.ContextMenu = $cm
+Update-Menus
 
 function Show-Alert($it) {
   $script:alertId = [string]$it.id
-  # o claudezinho da o oi ao lado do widget; o balao da bandeja so se o oi falhar
-  try { Show-Oi $it; return } catch { $null = $_ }
+  if ($script:cfg.som) {
+    try { if ($it.color -eq 'yellow') { [System.Media.SystemSounds]::Exclamation.Play() } else { [System.Media.SystemSounds]::Asterisk.Play() } }
+    catch { $null = $_ }   # sem dispositivo de som: o aviso visual continua
+  }
+  # o claudezinho da o oi ao lado do widget; o balao da bandeja quando escolhido nas configuracoes ou se o oi falhar
+  if (-not $script:cfg.balao) { try { Show-Oi $it; return } catch { $null = $_ } }
   $title = "$($it.label): $($it.title)"
   if ($title.Length -gt 60) { $title = $title.Substring(0, 59) + [char]0x2026 }
   $body = if ($it.detail) { [string]$it.detail } else { [string]$it.project }
@@ -1196,8 +1338,6 @@ $script:GLYPH_CHECK = [string][char]0xE73E
 $script:GLYPH_PLAY = [string][char]0xE768
 $script:GLYPH_DOWN = [string][char]0xE70D
 $script:GLYPH_RIGHT = [string][char]0xE76C
-$script:INPUTBG = New-Brush '#1AFFFFFF'
-$script:DARK = New-Brush '#1A1A19'
 $script:editing = $null     # "theme:<id>" ou "item:<id>" em edicao
 $script:refocus = $null     # chave do campo que deve ganhar foco depois de redesenhar
 $script:focusTarget = $null
@@ -1222,9 +1362,9 @@ $script:FILA_TASK = 'Fila do Claude'
 try {
   $cfgFile = Join-Path $here 'config.json'
   if (Test-Path $cfgFile) {
-    $cfg = Get-Content -Raw -Encoding UTF8 $cfgFile | ConvertFrom-Json
-    if ($cfg.tarefaAgendada) { $script:FILA_TASK = [string]$cfg.tarefaAgendada }
-    elseif ($cfg.projeto) { $script:FILA_TASK = (Split-Path -Leaf ([string]$cfg.projeto)) + ' - fila do Claude' }
+    $cfgMonitor = Get-Content -Raw -Encoding UTF8 $cfgFile | ConvertFrom-Json
+    if ($cfgMonitor.tarefaAgendada) { $script:FILA_TASK = [string]$cfgMonitor.tarefaAgendada }
+    elseif ($cfgMonitor.projeto) { $script:FILA_TASK = (Split-Path -Leaf ([string]$cfgMonitor.projeto)) + ' - fila do Claude' }
   }
 } catch { $script:FILA_TASK = 'Fila do Claude' }
 $script:ORD = [string][char]0x00BA           # o "o" sobrescrito de 1o, 2o...
@@ -1461,7 +1601,7 @@ function New-TodoRow($i) {
   $chk.ToolTip = $(if ($i.feito) { 'Desmarcar' } else { 'Marcar como feito' })
   if ($i.feito) {
     $chk.Background = $script:C.green; $chk.BorderBrush = $script:C.green
-    $ck = New-Text $script:GLYPH_CHECK 8 $script:DARK
+    $ck = New-Text $script:GLYPH_CHECK 8 $script:ON_ACCENT
     $ck.FontFamily = New-Object System.Windows.Media.FontFamily('Segoe MDL2 Assets'); $ck.HorizontalAlignment = 'Center'
     $chk.Child = $ck
   } else { $chk.Background = $script:CLEAR; $chk.BorderBrush = $script:MUTED }
@@ -1920,6 +2060,219 @@ function Get-TodoPending($data) {
   return $n
 }
 
+# ---- configuracoes (engrenagem no cabecalho) ----
+# Cada mudanca e salva na hora em %LOCALAPPDATA%\claude-chat-widget.json (chave "cfg") e volta igual ao reabrir.
+# Textos em i18n/<idioma>.json (T 'chave'); o .ps1 continua so com ASCII.
+$script:GLYPH_GEAR = [string][char]0xE713   # Segoe MDL2: Setting
+$script:GearIcon.Text = $script:GLYPH_GEAR
+$script:startupLnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'Monitor do Claude.lnk'
+
+# "abrir junto com o Windows" = atalho na pasta Inicializacao (o mesmo que o exe\build.ps1 cria)
+function Test-StartupShortcut { return [bool](Test-Path -LiteralPath $script:startupLnk) }
+function Set-StartupShortcut([bool]$on) {
+  try {
+    if ($on) {
+      $exe = Join-Path $here 'MonitorClaude.exe'
+      if (-not (Test-Path -LiteralPath $exe)) { Show-Toast (T 'config.semExe') 'Warning' (T 'config.titulo'); return }
+      $sh = New-Object -ComObject WScript.Shell
+      $l = $sh.CreateShortcut($script:startupLnk)
+      $l.TargetPath = $exe; $l.WorkingDirectory = $here; $l.IconLocation = "$exe,0"
+      $l.Description = 'Chats do Claude Code: quem esta trabalhando, quem terminou, afazeres e fila'
+      $l.Save()
+    } elseif (Test-StartupShortcut) {
+      Remove-Item -LiteralPath $script:startupLnk -Force -ErrorAction Stop
+    }
+  } catch { Show-Toast (T 'config.erroAtalho') 'Warning' (T 'config.titulo') }
+  Update-WholeWidget
+}
+
+function Open-Config {
+  if ($script:dock -and -not $script:peek) { Open-DockPeek }
+  if ($script:collapsed -and -not $script:dock) { $script:collapsed = $false }
+  $script:cfgOpen = $true
+  Save-State
+  Update-WholeWidget
+}
+function Close-Config {
+  $script:cfgOpen = $false
+  Update-WholeWidget
+}
+function Switch-Config { if ($script:cfgOpen) { Close-Config } else { Open-Config } }
+
+function Reset-WidgetCfg {
+  $r = [System.Windows.MessageBox]::Show($script:win, (T 'config.restaurarPergunta'), (T 'config.titulo'), 'YesNo', 'Question')
+  if ($r -ne 'Yes') { return }
+  $script:cfg = Get-WidgetCfgDefault
+  Save-State
+  Update-WholeWidget
+}
+
+function New-CfgSection([string]$title) {
+  $t = New-Text $title 11 $script:MUTED
+  $t.FontWeight = 'SemiBold'; $t.Margin = New-Object System.Windows.Thickness(8, 10, 0, 3)
+  return $t
+}
+
+# linha liga/desliga: texto (+ explicacao) e a chavinha; clique em qualquer lugar da linha alterna
+function New-CfgSwitch([string]$label, [string]$hint, [bool]$on, [scriptblock]$onToggle) {
+  $row = New-Object System.Windows.Controls.Border
+  $row.CornerRadius = New-Object System.Windows.CornerRadius(8)
+  $row.Padding = New-Object System.Windows.Thickness(8, 5, 8, 6)
+  $row.Background = $script:CLEAR; $row.Cursor = [System.Windows.Input.Cursors]::Hand
+  $row.Tag = @{ on = $on; act = $onToggle }
+  $g = New-Object System.Windows.Controls.Grid
+  $g.ColumnDefinitions.Add((New-Col 1 'Star')); $g.ColumnDefinitions.Add((New-Col 1 'Auto'))
+  $sp = New-Object System.Windows.Controls.StackPanel
+  $t = New-Text $label 12.5 $script:FG
+  $t.TextWrapping = 'Wrap'
+  $sp.Children.Add($t) | Out-Null
+  if ($hint) {
+    $h = New-Text $hint 11 $script:MUTED
+    $h.TextWrapping = 'Wrap'; $h.Margin = New-Object System.Windows.Thickness(0, 1, 0, 0)
+    $sp.Children.Add($h) | Out-Null
+  }
+  [System.Windows.Controls.Grid]::SetColumn($sp, 0); $g.Children.Add($sp) | Out-Null
+  # chavinha
+  $track = New-Object System.Windows.Controls.Border
+  $track.Width = 30; $track.Height = 17; $track.CornerRadius = New-Object System.Windows.CornerRadius(8.5)
+  $track.VerticalAlignment = 'Top'; $track.Margin = New-Object System.Windows.Thickness(10, 1, 0, 0)
+  $track.Background = $(if ($on) { $script:C.blue } else { $script:TRACK })
+  $knob = New-Object System.Windows.Shapes.Ellipse
+  $knob.Width = 13; $knob.Height = 13
+  $knob.Fill = $(if ($on) { $script:KNOB } else { $script:MUTED })
+  $knob.HorizontalAlignment = $(if ($on) { 'Right' } else { 'Left' })
+  $knob.Margin = New-Object System.Windows.Thickness(2, 0, 2, 0)
+  $track.Child = $knob
+  [System.Windows.Controls.Grid]::SetColumn($track, 1); $g.Children.Add($track) | Out-Null
+  $row.Child = $g
+  [System.Windows.Automation.AutomationProperties]::SetName($row, $label)
+  $row.Add_MouseEnter({ $this.Background = $script:HOVER })
+  $row.Add_MouseLeave({ $this.Background = $script:CLEAR })
+  $row.Add_MouseLeftButtonUp({ param($s, $e) $e.Handled = $true; & $s.Tag.act (-not $s.Tag.on) })
+  return $row
+}
+
+# escolha entre opcoes: lista suspensa (nome a esquerda; a direita o valor atual com a setinha, clique abre as opcoes)
+# $ops = @(@(valor, texto), ...)
+function New-CfgChoice([string]$label, [string]$key, $ops) {
+  $g = New-Object System.Windows.Controls.Grid
+  $g.Margin = New-Object System.Windows.Thickness(8, 4, 8, 4)
+  $g.ColumnDefinitions.Add((New-Col 1 'Star')); $g.ColumnDefinitions.Add((New-Col 1 'Auto'))
+  $t = New-Text $label 12.5 $script:FG
+  $t.TextWrapping = 'Wrap'
+  [System.Windows.Controls.Grid]::SetColumn($t, 0); $g.Children.Add($t) | Out-Null
+
+  $atual = @($ops | Where-Object { [string]$_[0] -eq [string]$script:cfg[$key] })[0]
+  $b = New-Object System.Windows.Controls.Border
+  $b.CornerRadius = New-Object System.Windows.CornerRadius(7)
+  $b.Padding = New-Object System.Windows.Thickness(9, 3, 7, 4)
+  $b.Margin = New-Object System.Windows.Thickness(10, 0, 0, 0)
+  $b.Width = 136   # todas as listas com a mesma largura (alinhadas)
+  $b.BorderThickness = New-Object System.Windows.Thickness(1)
+  $b.BorderBrush = $script:TRACK
+  $b.Background = $script:INPUTBG
+  $b.Cursor = [System.Windows.Input.Cursors]::Hand
+  $b.VerticalAlignment = 'Center'
+  $bg = New-Object System.Windows.Controls.Grid
+  $bg.ColumnDefinitions.Add((New-Col 1 'Star')); $bg.ColumnDefinitions.Add((New-Col 1 'Auto'))
+  $v = New-Text $(if ($atual) { [string]$atual[1] } else { '' }) 11.5 $script:FG
+  $v.FontWeight = 'SemiBold'; $v.TextTrimming = 'CharacterEllipsis'
+  [System.Windows.Controls.Grid]::SetColumn($v, 0); $bg.Children.Add($v) | Out-Null
+  $chev = New-Text $script:GLYPH_DOWN 8 $script:MUTED
+  $chev.FontFamily = New-Object System.Windows.Media.FontFamily('Segoe MDL2 Assets')
+  $chev.Margin = New-Object System.Windows.Thickness(8, 1, 0, 0)
+  [System.Windows.Controls.Grid]::SetColumn($chev, 1); $bg.Children.Add($chev) | Out-Null
+  $b.Child = $bg
+
+  # opcoes: menu logo abaixo, com a atual marcada
+  $cm = New-Object System.Windows.Controls.ContextMenu
+  foreach ($o in $ops) {
+    $mi = New-MenuItem ([string]$o[1]) @{ key = $key; value = $o[0] } { Set-WidgetCfg $this.Tag.key $this.Tag.value }
+    $mi.IsCheckable = $true
+    $mi.IsChecked = ([string]$o[0] -eq [string]$script:cfg[$key])
+    $cm.Items.Add($mi) | Out-Null
+  }
+  $cm.PlacementTarget = $b
+  $cm.Placement = [System.Windows.Controls.Primitives.PlacementMode]::Bottom
+  $b.ContextMenu = $cm
+  $b.Tag = $cm
+  [System.Windows.Automation.AutomationProperties]::SetName($b, "$label $(if ($atual) { $atual[1] })")
+  $b.Add_MouseEnter({ $this.Background = $script:HOVER })
+  $b.Add_MouseLeave({ $this.Background = $script:INPUTBG })
+  $b.Add_MouseLeftButtonUp({ param($s, $e) $e.Handled = $true; $s.Tag.PlacementTarget = $s; $s.Tag.IsOpen = $true })
+  [System.Windows.Controls.Grid]::SetColumn($b, 1); $g.Children.Add($b) | Out-Null
+  return $g
+}
+
+function New-CfgLink([string]$text, [scriptblock]$onClick) {
+  $b = New-Object System.Windows.Controls.Border
+  $b.CornerRadius = New-Object System.Windows.CornerRadius(7)
+  $b.Padding = New-Object System.Windows.Thickness(9, 3, 9, 4)
+  $b.Background = $script:CLEAR; $b.Cursor = [System.Windows.Input.Cursors]::Hand
+  $b.Child = (New-Text $text 11.5 $script:C.blue)
+  $b.Tag = $onClick
+  $b.Add_MouseEnter({ $this.Background = $script:HOVER })
+  $b.Add_MouseLeave({ $this.Background = $script:CLEAR })
+  $b.Add_MouseLeftButtonUp({ param($s, $e) $e.Handled = $true; & $s.Tag })
+  return $b
+}
+
+function Build-Config {
+  $L = $script:List.Children
+  $hd = New-Text (T 'config.titulo') 13 $script:FG
+  $hd.FontWeight = 'SemiBold'; $hd.Margin = New-Object System.Windows.Thickness(8, 2, 0, 0)
+  $L.Add($hd) | Out-Null
+  $sub = New-Text (T 'config.sub') 11 $script:MUTED
+  $sub.TextWrapping = 'Wrap'; $sub.Margin = New-Object System.Windows.Thickness(8, 1, 0, 0)
+  $L.Add($sub) | Out-Null
+
+  $L.Add((New-CfgSection (T 'config.aparencia'))) | Out-Null
+  $L.Add((New-CfgChoice (T 'config.tema') 'tema' @(@('escuro', (T 'config.temaEscuro')), @('claro', (T 'config.temaClaro')), @('sistema', (T 'config.temaSistema'))))) | Out-Null
+  # nome de cada idioma escrito nele mesmo (o mesmo em qualquer idioma da tela)
+  $L.Add((New-CfgChoice (T 'config.idioma') 'idioma' @(
+        @('sistema', (T 'config.idiomaSistema')),
+        @('pt-BR', ('Portugu' + [char]0x00EA + 's')),
+        @('en', 'English'),
+        @('es', ('Espa' + [char]0x00F1 + 'ol'))))) | Out-Null
+  $L.Add((New-CfgChoice (T 'config.tamanho') 'escala' @(@(90, '90%'), @(100, '100%'), @(110, '110%'), @(125, '125%')))) | Out-Null
+  $L.Add((New-CfgChoice (T 'config.largura') 'largura' @(@('compacta', (T 'config.larguraCompacta')), @('normal', (T 'config.larguraNormal')), @('larga', (T 'config.larguraLarga'))))) | Out-Null
+  $L.Add((New-CfgChoice (T 'config.altura') 'altura' @(@('baixa', (T 'config.alturaBaixa')), @('media', (T 'config.alturaMedia')), @('alta', (T 'config.alturaAlta'))))) | Out-Null
+  $L.Add((New-CfgChoice (T 'config.opacidade') 'opacidade' @(@(100, '100%'), @(95, '95%'), @(85, '85%'), @(75, '75%')))) | Out-Null
+
+  $L.Add((New-CfgSection (T 'config.mostrar'))) | Out-Null
+  $L.Add((New-CfgSwitch (T 'config.afazeresFila') (T 'config.afazeresFilaDica') ([bool]$script:cfg.afazeresFila) { param($v) Set-WidgetCfg 'afazeresFila' $v })) | Out-Null
+  $L.Add((New-CfgSwitch (T 'config.plano') (T 'config.planoDica') ([bool]$script:cfg.mostrarPlano) { param($v) Set-WidgetCfg 'mostrarPlano' $v })) | Out-Null
+  $L.Add((New-CfgSwitch (T 'config.agente') (T 'config.agenteDica') ([bool]$script:cfg.mostrarAgente) { param($v) Set-WidgetCfg 'mostrarAgente' $v })) | Out-Null
+  $L.Add((New-CfgSwitch (T 'config.animacoes') (T 'config.animacoesDica') ([bool]$script:cfg.animacoes) { param($v) Set-WidgetCfg 'animacoes' $v })) | Out-Null
+
+  $L.Add((New-CfgSection (T 'config.avisos'))) | Out-Null
+  $L.Add((New-CfgSwitch (T 'config.oiTerminou') '' ([bool]$script:cfg.oiTerminou) { param($v) Set-WidgetCfg 'oiTerminou' $v })) | Out-Null
+  $L.Add((New-CfgSwitch (T 'config.oiPrecisa') '' ([bool]$script:cfg.oiPrecisa) { param($v) Set-WidgetCfg 'oiPrecisa' $v })) | Out-Null
+  $L.Add((New-CfgSwitch (T 'config.som') (T 'config.somDica') ([bool]$script:cfg.som) { param($v) Set-WidgetCfg 'som' $v })) | Out-Null
+  $L.Add((New-CfgSwitch (T 'config.balao') (T 'config.balaoDica') ([bool]$script:cfg.balao) { param($v) Set-WidgetCfg 'balao' $v })) | Out-Null
+  $tl = New-CfgLink (T 'config.testar') { Show-OiDemo }
+  $tl.HorizontalAlignment = 'Left'; $tl.Margin = New-Object System.Windows.Thickness(0, 2, 0, 0)
+  $L.Add($tl) | Out-Null
+
+  $L.Add((New-CfgSection (T 'config.janela'))) | Out-Null
+  $L.Add((New-CfgSwitch (T 'config.porCima') (T 'config.porCimaDica') ([bool]$script:cfg.porCima) { param($v) Set-WidgetCfg 'porCima' $v })) | Out-Null
+  $L.Add((New-CfgSwitch (T 'config.iniciar') (T 'config.iniciarDica') (Test-StartupShortcut) { param($v) Set-StartupShortcut $v })) | Out-Null
+
+  $ft = New-Object System.Windows.Controls.Grid
+  $ft.Margin = New-Object System.Windows.Thickness(0, 10, 0, 2)
+  $ft.ColumnDefinitions.Add((New-Col 1 'Star')); $ft.ColumnDefinitions.Add((New-Col 1 'Auto'))
+  $rs = New-CfgLink (T 'config.restaurar') { Reset-WidgetCfg }
+  $rs.HorizontalAlignment = 'Left'
+  [System.Windows.Controls.Grid]::SetColumn($rs, 0); $ft.Children.Add($rs) | Out-Null
+  $ok = New-CfgLink (T 'config.fechar') { Close-Config }
+  [System.Windows.Controls.Grid]::SetColumn($ok, 1); $ft.Children.Add($ok) | Out-Null
+  $L.Add($ft) | Out-Null
+}
+
+$Gear.Add_MouseEnter({ if (-not $script:cfgOpen) { $this.Background = $script:HOVER } })
+$Gear.Add_MouseLeave({ if (-not $script:cfgOpen) { $this.Background = $script:CLEAR } })
+$Gear.Add_MouseLeftButtonDown({ param($s, $e) $e.Handled = $true; Switch-Config })
+
 $script:lastFrameSig = ''
 $script:lastListSig = ''
 $script:tipBlocks = @{}
@@ -1944,7 +2297,7 @@ function Render {
   }
 
   # ---- moldura: barra superior, abas, modo encolhido ----
-  $frameSig = "$($script:tab)|$($script:collapsed)|$($script:dock)|$($script:peek)|$([bool]$data)|$($script:perfilSel)|" + (($items | ForEach-Object { $_.color }) -join ',') + "|$(Get-TodoPending $data)|$(Get-FilaAtiva $data)"
+  $frameSig = "$($script:tab)|$($script:collapsed)|$($script:dock)|$($script:peek)|$([bool]$data)|$($script:perfilSel)|$($script:cfgOpen)|$($script:themeOn)|" +(($items | ForEach-Object { $_.color }) -join ',') + "|$(Get-TodoPending $data)|$(Get-FilaAtiva $data)"
   if ($data) {
     $cur = $data.current
     $frameSig += "|$($data.spend.today)|$($cur.agent)|$($cur.task)|$($cur.model)|$($cur.others)|$($cur.chat)"
@@ -1962,7 +2315,9 @@ function Render {
   if ((Test-Collapsed) -or (Test-DockTab)) { return }
 
   # ---- lista ----
-  if ($script:tab -eq 'afazeres') {
+  if ($script:cfgOpen) {
+    $listSig = 'cfg|' + ($script:cfg | ConvertTo-Json -Compress) + "|$(Test-StartupShortcut)"
+  } elseif ($script:tab -eq 'afazeres') {
     if ($null -eq $script:todoSig) { $script:todoSig = $(if ($data -and $data.todos) { $data.todos | ConvertTo-Json -Depth 8 -Compress } else { '' }) }
     $listSig = 'todo|' + $script:todoSig + "|$($script:editing)"
   } elseif ($script:tab -eq 'fila') {
@@ -1988,8 +2343,14 @@ function Render {
 
   $script:List.Children.Clear()
   $script:focusTarget = $null
+  if ($script:cfgOpen) {
+    # configuracoes nao dependem do servidor: abrem mesmo sem dados
+    $script:Empty.Visibility = 'Collapsed'
+    Build-Config
+    return
+  }
   if (-not $data) {
-    $script:Empty.Text = 'Ligando o servidor do painel...'
+    $script:Empty.Text = T 'vazio.ligando'
     $script:Empty.Visibility = 'Visible'
     return
   }
@@ -2009,7 +2370,7 @@ function Render {
     return
   }
   if ($shown.Count -eq 0) {
-    $script:Empty.Text = $(if ($script:tab -eq 'atuando') { 'Nada em andamento agora.' } else { 'Nada finalizado nos ultimos 20 min.' })
+    $script:Empty.Text = $(if ($script:tab -eq 'atuando') { T 'vazio.atuando' } else { T 'vazio.finalizado' })
     $script:Empty.Visibility = 'Visible'
     return
   }
@@ -2032,12 +2393,15 @@ function Render-Frame($data, $items) {
   $script:DockTab.Visibility = 'Collapsed'
   $script:Root.Visibility = 'Visible'
   $script:ToggleIcon.Text = $(if (Test-Collapsed) { $ICON_RESTORE } else { $ICON_MIN })
-  $script:Toggle.ToolTip = $(if ($script:dock) { 'Recolher para a borda' } else { 'Encolher / voltar' })
+  $script:Toggle.ToolTip = $(if ($script:dock) { T 'header.recolher' } else { T 'header.encolher' })
+  $script:Gear.ToolTip = T 'header.config'
   if (Test-Collapsed) {
     $script:TopBar.Visibility = 'Collapsed'
     $script:TopLine.Visibility = 'Collapsed'
     $script:Tabs.Visibility = 'Collapsed'
     $script:Body.Visibility = 'Collapsed'
+    $script:Gear.Visibility = 'Collapsed'
+    $script:Header.Width = [double]::NaN   # encolhido: so o tamanho das contagens
     $script:Counts.Visibility = 'Visible'
     if ($data) {
       # contagem dos chats mostrados (respeita o seletor de conta)
@@ -2052,7 +2416,7 @@ function Render-Frame($data, $items) {
     $mini = New-Object System.Windows.Controls.TextBlock
     $mini.FontSize = 12; $mini.VerticalAlignment = 'Center'; $mini.Margin = New-Object System.Windows.Thickness(2, 0, 4, 0)
     $first = $true
-    $tipMini = 'Gasto hoje: ' + (Format-Usd $(if ($data) { $data.spend.today } else { $null }))
+    $tipMini = T 'plano.gastoHoje' (Format-Usd $(if ($data) { $data.spend.today } else { $null }))
     foreach ($pf in $profs) {
       $pl = $pf.plan
       if ($multi) {
@@ -2060,8 +2424,12 @@ function Render-Frame($data, $items) {
         $s.Foreground = (Get-HexBrush $pf.cor); $s.FontWeight = 'SemiBold'; $mini.Inlines.Add($s)
         $tipMini += "`n$($pf.nome): " + (Format-Usd $(if ($pf.spend) { $pf.spend.today } else { $null }))
       }
-      $sep = if ($multi) { '  sem ' } else { '   sem ' }
-      foreach ($pair in @(@('5h ', $(if ($pl) { $pl.session } else { $null })), @($sep, $(if ($pl) { $pl.week } else { $null })))) {
+      $sep = $(if ($multi) { '  ' } else { '   ' }) + (T 'mini.semana')
+      $pares = @(, @((T 'mini.5h'), $(if ($pl) { $pl.session } else { $null })))
+      # largura compacta: so o uso de 5 h na barrinha; a semana vai para o tooltip
+      if ($script:cfg.largura -ne 'compacta') { $pares += , @($sep, $(if ($pl) { $pl.week } else { $null })) }
+      elseif ($pl -and $pl.week) { $tipMini += "`n" + $(if ($multi) { "$($pf.sigla) " } else { '' }) + (T 'plano.semana') + ": $([int]$pl.week.percent)%" }
+      foreach ($pair in $pares) {
         $a = New-Object System.Windows.Documents.Run($pair[0]); $a.Foreground = $script:MUTED; $mini.Inlines.Add($a)
         $v = $pair[1]
         $b = New-Object System.Windows.Documents.Run($(if ($v) { "$([int]$v.percent)%" } else { '--' }))
@@ -2074,19 +2442,35 @@ function Render-Frame($data, $items) {
     $script:Counts.Children.Insert(0, $mini)
     return
   }
-  $script:TopBar.Visibility = 'Visible'
-  $script:TopLine.Visibility = 'Visible'
-  Set-TopBar $data
+  Set-TopBar $data   # decide se a faixa do topo aparece (configuracoes)
   $script:Tabs.Visibility = 'Visible'
   $script:Body.Visibility = 'Visible'
   $script:Counts.Visibility = 'Collapsed'
   $nA = @($items | Where-Object { $script:TABCOLORS.atuando -contains $_.color }).Count
   $nF = @($items | Where-Object { $script:TABCOLORS.finalizado -contains $_.color }).Count
-  $script:Tabs.Children.Clear()
-  $script:Tabs.Children.Add((New-Tab 'atuando' 'Atuando' $nA)) | Out-Null
-  $script:Tabs.Children.Add((New-Tab 'finalizado' 'Finalizado' $nF)) | Out-Null
-  $script:Tabs.Children.Add((New-Tab 'afazeres' 'Afazeres' (Get-TodoPending $data))) | Out-Null
-  $script:Tabs.Children.Add((New-Tab 'fila' 'Fila' (Get-FilaAtiva $data))) | Out-Null
+  # abas: com nome se couberem na largura escolhida; senao a aba aberta com nome e as outras so com simbolo;
+  # senao todas com simbolo. Assim o cabecalho nunca alarga o widget (4 abas + engrenagem + encolher no compacto).
+  $abas = @(
+    @('atuando', (T 'tab.atuando'), $nA, $(if (@($items | Where-Object { $_.color -eq 'yellow' }).Count) { 'yellow' } else { 'blue' })),
+    @('finalizado', (T 'tab.finalizado'), $nF, 'green'))
+  if ($script:cfg.afazeresFila) {
+    $abas += , @('afazeres', (T 'tab.afazeres'), (Get-TodoPending $data), '')
+    $abas += , @('fila', (T 'tab.fila'), (Get-FilaAtiva $data), '')
+  }
+  $script:Header.Width = $script:TopBar.Width
+  $cabe = $script:TopBar.Width - 2 * 28 - 4   # menos engrenagem e encolher
+  foreach ($modo in 'nome', 'aberta', 'simbolo') {
+    $script:Tabs.Children.Clear()
+    foreach ($a in $abas) {
+      $icon = ($modo -eq 'simbolo') -or ($modo -eq 'aberta' -and -not ($a[0] -eq $script:tab -and -not $script:cfgOpen))
+      $script:Tabs.Children.Add((New-Tab $a[0] $a[1] ([int]$a[2]) $icon $a[3])) | Out-Null
+    }
+    $script:Tabs.Measure((New-Object System.Windows.Size([double]::PositiveInfinity, [double]::PositiveInfinity)))
+    if ($script:Tabs.DesiredSize.Width -le $cabe) { break }
+  }
+  $script:Gear.Visibility = 'Visible'
+  $script:Gear.Background = $(if ($script:cfgOpen) { $script:TABON } else { $script:CLEAR })
+  $script:GearIcon.Foreground = $(if ($script:cfgOpen) { $script:FG } else { $script:MUTED })
 }
 
 # sobe o servidor se ele nao responde; tenta de novo a cada 15 s (antes era uma vez so: se caisse, o widget ficava sem dados)
@@ -2120,7 +2504,7 @@ function Use-LiveData($data) {
       # alerta: estava trabalhando e terminou, ou passou a precisar de voce
       if (($p -eq 'blue' -and $it.color -eq 'green') -or ($it.color -eq 'yellow' -and $p -ne 'yellow')) {
         $script:flashUntil[$it.id] = $now.AddSeconds(20)
-        Show-Alert $it
+        if (($it.color -eq 'yellow' -and $script:cfg.oiPrecisa) -or ($it.color -eq 'green' -and $script:cfg.oiTerminou)) { Show-Alert $it }
       }
     }
   }
@@ -2168,7 +2552,7 @@ $bgLoop = {
       if ($sig -ne $bg.sig) { $bg.json = $body; $bg.sig = $sig; $bg.seq = $bg.seq + 1 }
       $bg.ok = $true
     } catch { $bg.ok = $false; $bg.sig = '' }
-    if (((Get-Date) - $autoAt).TotalSeconds -ge 30) {
+    if ($bg.filaOn -and ((Get-Date) - $autoAt).TotalSeconds -ge 30) {
       try { $bg.auto = & $reader $bg.task } catch { $bg.auto = $null }
       $autoAt = Get-Date
     }
@@ -2184,8 +2568,14 @@ $null = $script:bgPs.BeginInvoke()
 
 $script:lastSeq = 0
 $script:lastRenderAt = [datetime]::MinValue
+$script:themeCheckAt = [datetime]::MinValue
 function Update-FromBackground {
   if ($script:showEvt -and $script:showEvt.WaitOne(0)) { Show-WidgetFront }
+  # tema 'Igual ao Windows': confere o modo do Windows a cada 3 s (leitura do registro, rapida)
+  if ($script:cfg.tema -eq 'sistema' -and ((Get-Date) - $script:themeCheckAt).TotalSeconds -ge 3) {
+    $script:themeCheckAt = Get-Date
+    if ((Get-WidgetTheme $script:cfg (Test-WindowsLightTheme)) -ne $script:themeOn) { Update-WholeWidget }
+  }
   $bg = $script:bg
   if ($null -eq $bg.ok) { return }   # primeira busca ainda nao terminou
   if (-not $bg.ok) {
@@ -2225,6 +2615,7 @@ $script:win.Add_Loaded({
   $it.Add_Tick({ param($s, $e) $s.Stop(); $ic = $script:win.Icon; if ($ic) { $script:win.Icon = $null; $script:win.Icon = $ic } })
   $it.Start()
   if ($script:dock) { Set-DockSideVisual; $script:win.UpdateLayout(); Set-DockPosition }
+  if ($script:abrirConfig) { try { Open-Config } catch { ($_ | Out-String) + $_.ScriptStackTrace | Set-Content "$env:TEMP\widget-dbg.txt" } }   # widget.ps1 -AbrirConfig: abre direto nas configuracoes
   if ($script:demoOi) {
     $dt = New-Object System.Windows.Threading.DispatcherTimer
     $dt.Interval = [TimeSpan]::FromSeconds(2)
@@ -2233,6 +2624,7 @@ $script:win.Add_Loaded({
   }
 })
 $script:demoOi = [bool]$DemoOi
+$script:abrirConfig = [bool]$AbrirConfig
 
 # se o conteudo crescer e passar do fim da tela, sobe o widget (sem passar do topo)
 $script:win.Add_SizeChanged({
