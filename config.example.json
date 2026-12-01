@@ -1,4 +1,6 @@
 {
   "projeto": "~/MeuProjeto",
-  "tarefaAgendada": "MeuProjeto - fila do Claude"
+  "tarefaAgendada": "MeuProjeto - fila do Claude",
+  "filaInicio": "00:00",
+  "filaIntervaloMinutos": 60
 }

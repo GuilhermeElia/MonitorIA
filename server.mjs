@@ -671,7 +671,7 @@ function applyTodoOp(op) {
 }
 
 // ---------- Fila automática (tarefas/fila.md do projeto configurado em config.json) ----------
-// O Agendador do Windows roda essa fila de hora em hora com o Claude sem interface.
+// O Agendador do Windows roda essa fila (horario em filaInicio/filaIntervaloMinutos do config.json) com o Claude sem interface.
 // Cada afazer mandado para a fila vira uma linha em "Pendentes" com a marca <!-- afazer:<id> -->,
 // e a seção em que essa marca está hoje diz a situação dele.
 

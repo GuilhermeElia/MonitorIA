@@ -4,6 +4,7 @@
 // {
 //   "projeto": "~/MeuProjeto",                     pasta do projeto onde a fila roda (tarefas/fila.md fica nela)
 //   "tarefaAgendada": "MeuProjeto - fila do Claude" nome da tarefa do Agendador do Windows (padrão: "<pasta> - fila do Claude")
+//   "filaInicio": "05:20", "filaIntervaloMinutos": 60  horário da fila; lidos só pelo fila/agenda.ps1 (instalador e widget)
 // }
 //
 // Variáveis de ambiente têm prioridade: MONITORIA_PROJETO, CHAT_MONITOR_FILA / FILA_FILE (arquivo da fila).

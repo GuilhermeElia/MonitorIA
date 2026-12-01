@@ -7,7 +7,8 @@
 - **Scripts** no MonitorIA (`fila/`):
   - `rodar-fila.mjs`: a lógica;
   - `rodar-fila.ps1`: entrada do Agendador, acha o Node;
-  - `instalar-agendamento.ps1`: cria a tarefa; `-Remover` tira;
+  - `instalar-agendamento.ps1`: cria a tarefa; `-Remover` tira; `-Simular` só mostra o horário;
+  - `agenda.ps1`: valida o horário e calcula a próxima execução (usado pelo instalador e pelo widget);
   - `acompanhar-fila.mjs`: acompanhamento ao vivo;
   - `prompt-fila.md`: instruções genéricas.
 - **Dados** no projeto: `tarefas/fila.md`, `tarefas/relatorios/`, `tarefas/logs/`, `tarefas/.rodando.lock`, `tarefas/.execucao.json`.
@@ -15,9 +16,15 @@
 - **Instruções:** vão ao Claude pelo `--append-system-prompt`, relidas a cada tarefa. Se existir `<projeto>/tarefas/prompt-fila.md`, valem as do projeto; senão, as genéricas. Pelo prompt de sistema, o Claude não precisa ler um arquivo fora do projeto, o que no `-p` poderia ser negado.
 - A primeira mensagem de cada sessão da fila começa com "Modo automático da fila de tarefas"; é por ela que o acompanhamento acha as sessões.
 
-## Agendamento (2026-11-30)
+## Agendamento (2026-12-01)
 
-- Tarefa do Agendador do Windows (nome em `tarefaAgendada` do `config.json`; padrão `<pasta do projeto> - fila do Claude`), de hora em hora, rodando `fila/rodar-fila.ps1` com a pasta de trabalho no projeto.
+- Tarefa do Agendador do Windows (nome em `tarefaAgendada` do `config.json`; padrão `<pasta do projeto> - fila do Claude`), rodando `fila/rodar-fila.ps1` com a pasta de trabalho no projeto.
+- **Horário configurável** no `config.json`: `filaInicio` (`HH:mm`, padrão `00:00`) e `filaIntervaloMinutos` (inteiro de 5 a 1440, padrão 60). Valor inválido: o instalador para com a explicação e não cria nada.
+  - Gatilho diário em `filaInicio`, repetindo a cada N minutos durante 1 dia: roda em `filaInicio`, `+N`, `+2N`… o dia todo, e a contagem recomeça em `filaInicio` todo dia. Com 1440, uma vez por dia, sem repetição.
+  - O gatilho começa no `filaInicio` de ontem quando o de hoje ainda não chegou, para as repetições da madrugada valerem já no dia da instalação.
+  - Mudou o horário: rodar `instalar-agendamento.ps1` de novo. A tarefa é recriada e mantém o ligado/desligado.
+  - O widget mostra o intervalo e a próxima execução lidos da própria tarefa, não do `config.json`.
+  - Serve para a fila começar logo que o limite de 5 h volta. Tentativa com a fila vazia ou com todas as contas no limite não gasta uso, então intervalos curtos são baratos.
 - Roda como o próprio usuário, só logado (não guarda senha); não acorda o PC da suspensão; limite de 6 h por execução; não roda duas ao mesmo tempo.
 - O Agendador foi escolhido no lugar de `/loop` (que exige a conversa aberta) e de `/schedule` na nuvem (que exige o projeto num repositório git): funciona com o VS Code fechado.
 

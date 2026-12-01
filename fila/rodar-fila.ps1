@@ -1,4 +1,4 @@
-# Ponto de entrada da fila automatica (chamado de hora em hora pelo Agendador do Windows).
+# Ponto de entrada da fila automatica (chamado pelo Agendador do Windows no horario do config.json).
 # A logica fica em rodar-fila.mjs (Node): escolhe as tarefas (ordem, dependencias, paralelo) e chama o Claude.
 # O projeto vem do config.json do MonitorIA (pasta acima desta).
 # Uso:  rodar-fila.ps1              -> roda o que estiver pronto para rodar

@@ -1,6 +1,6 @@
 # Modo automático da fila de tarefas
 
-Você está rodando **sozinho**, chamado pelo `fila/rodar-fila.mjs` do MonitorIA (Agendador do Windows, de hora em hora). Ninguém está acompanhando e ninguém vai responder perguntas.
+Você está rodando **sozinho**, chamado pelo `fila/rodar-fila.mjs` do MonitorIA (Agendador do Windows, no horário configurado). Ninguém está acompanhando e ninguém vai responder perguntas.
 
 > Estas são as instruções genéricas. Um projeto pode ter as próprias em `tarefas/prompt-fila.md`; se existir, é ela que vale.
 

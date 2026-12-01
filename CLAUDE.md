@@ -1,6 +1,6 @@
 # MonitorIA
 
-Monitor do desenvolvimento com IA no Windows: acompanha os chats do Claude Code, guarda afazeres e roda uma fila automática de tarefas de hora em hora. Visão completa, instalação e configuração no [README.md](README.md).
+Monitor do desenvolvimento com IA no Windows: acompanha os chats do Claude Code, guarda afazeres e roda uma fila automática de tarefas no horário configurado. Visão completa, instalação e configuração no [README.md](README.md).
 
 - **Monitor de chats** (`server.mjs`, `index.html`): lê os históricos em `~/.claude*/projects` e serve a API e o painel em `127.0.0.1:4317`.
 - **Widget** (`widget.ps1`, `MonitorClaude.exe` via `exe/`): janela WPF com chats, uso por conta, contas, afazeres e fila. Configurações na engrenagem (`widget-config.ps1`) e textos por idioma em `i18n/` (`widget-i18n.ps1`).
@@ -10,9 +10,9 @@ Monitor do desenvolvimento com IA no Windows: acompanha os chats do Claude Code,
 
 ## Estrutura
 
-- `config.mjs` + `config.json` (local): qual projeto a fila roda e o nome da tarefa agendada.
+- `config.mjs` + `config.json` (local): qual projeto a fila roda, o nome da tarefa agendada e o horário da fila (`filaInicio`, `filaIntervaloMinutos`, lidos pelo `fila/agenda.ps1`).
 - `perfis.json` (local): contas do Claude. `afazeres.json` (local): afazeres.
-- `fila/`: `rodar-fila.mjs` (lógica), `rodar-fila.ps1` (entrada do Agendador), `instalar-agendamento.ps1`, `acompanhar-fila.mjs`, `prompt-fila.md` (instruções genéricas).
+- `fila/`: `rodar-fila.mjs` (lógica), `rodar-fila.ps1` (entrada do Agendador), `instalar-agendamento.ps1`, `agenda.ps1` (horário), `acompanhar-fila.mjs`, `prompt-fila.md` (instruções genéricas).
 - `tests/`: `node --test` (`npm test`).
 - `decisoes/`: **registro de tudo o que foi definido**, um arquivo por assunto (índice em `decisoes/README.md`).
 

@@ -10,4 +10,4 @@ Definições vigentes do projeto, separadas **por assunto**.
 | Arquivo | Assunto |
 |---|---|
 | [monitor.md](monitor.md) | Repositório, servidor e status dos chats, widget, executável, contas do Claude e segurança |
-| [fila.md](fila.md) | Fila automática: onde fica cada coisa, agendamento, formato da `fila.md`, regras, contas, pausar/cancelar, abas do widget, acompanhamento e testes |
+| [fila.md](fila.md) | Fila automática: onde fica cada coisa, agendamento e horário, formato da `fila.md`, regras, contas, pausar/cancelar, abas do widget, acompanhamento e testes |

@@ -1,6 +1,6 @@
 # MonitorIA
 
-Monitor do desenvolvimento com IA: acompanha os chats do **Claude Code** no Windows, guarda **afazeres** e roda uma **fila automática de tarefas** de hora em hora, inclusive depois do limite de uso de 5 h (passa para a próxima conta).
+Monitor do desenvolvimento com IA: acompanha os chats do **Claude Code** no Windows, guarda **afazeres** e roda uma **fila automática de tarefas** no horário que você escolher (padrão: de hora em hora), inclusive depois do limite de uso de 5 h (passa para a próxima conta).
 
 > Feito para **Windows 10/11**. Sem dependências npm: só Node, PowerShell e o próprio Claude Code.
 
@@ -112,7 +112,7 @@ Para fixar na barra de tarefas: com o widget aberto, clique com o botão direito
 
 Alternativas: `widget.vbs` (abre o exe ou, sem ele, o `widget.ps1` sem console) ou só o servidor com `chat-monitor.cmd` / `npm start`.
 
-### 6. (Opcional) Ligar a fila de hora em hora
+### 6. (Opcional) Ligar a fila automática
 
 Depois de [preparar o projeto](#preparando-o-projeto-para-a-fila):
 
@@ -120,7 +120,7 @@ Depois de [preparar o projeto](#preparando-o-projeto-para-a-fila):
 powershell -ExecutionPolicy Bypass -File fila\instalar-agendamento.ps1
 ```
 
-Cria a tarefa agendada (nome em `tarefaAgendada` do `config.json`) que roda `fila\rodar-fila.ps1` a cada hora cheia, com a pasta de trabalho no projeto. Ela pode ser ligada e desligada depois pelo widget (aba **Fila**).
+Cria a tarefa agendada (nome em `tarefaAgendada` do `config.json`) que roda `fila\rodar-fila.ps1` no horário de `filaInicio` / `filaIntervaloMinutos` (padrão: toda hora cheia), com a pasta de trabalho no projeto. Ela pode ser ligada e desligada depois pelo widget (aba **Fila**). Para conferir o horário sem mexer no Agendador, acrescente `-Simular`.
 
 ---
 
@@ -131,7 +131,9 @@ Fica na raiz do MonitorIA e **não vai para o git**. Modelo: `config.example.jso
 ```json
 {
   "projeto": "~/MeuProjeto",
-  "tarefaAgendada": "MeuProjeto - fila do Claude"
+  "tarefaAgendada": "MeuProjeto - fila do Claude",
+  "filaInicio": "05:20",
+  "filaIntervaloMinutos": 60
 }
 ```
 
@@ -139,10 +141,12 @@ Fica na raiz do MonitorIA e **não vai para o git**. Modelo: `config.example.jso
 | --- | --- | --- |
 | `projeto` | para usar a fila | Pasta do projeto. `~` vira a sua pasta de usuário. A fila fica em `<projeto>\tarefas\fila.md`, com `relatorios\` e `logs\` ao lado. |
 | `tarefaAgendada` | não | Nome da tarefa no Agendador do Windows. Padrão: `<nome da pasta do projeto> - fila do Claude`. |
+| `filaInicio` | não | Hora (`HH:mm`) da primeira execução do dia. Padrão: `"00:00"`. Use a hora em que o limite de 5 h costuma voltar para a fila começar assim que der. |
+| `filaIntervaloMinutos` | não | De quantos em quantos minutos a fila tenta de novo, de `5` a `1440` (`1440` = uma vez por dia). Padrão: `60`. A fila roda em `filaInicio`, `+N`, `+2N`… o dia todo, e a contagem recomeça em `filaInicio` todo dia. Tentativa com a fila vazia ou com as contas no limite não gasta uso. |
 
 - O arquivo pode ser salvo pelo Bloco de Notas (com BOM): é lido normalmente.
 - O servidor e o widget leem o `config.json` **ao abrir**. Mudou? Feche o widget (botão direito → **Sair**, ou pelo ícone da bandeja) e abra de novo.
-- Mudou o projeto ou o nome da tarefa? Rode `fila\instalar-agendamento.ps1` de novo. Para tirar a tarefa antiga, use `-Remover` **antes** de trocar o nome.
+- Mudou o projeto, o nome da tarefa ou o horário? Rode `fila\instalar-agendamento.ps1` de novo (a tarefa é recriada e continua ligada ou desligada como estava). Para tirar a tarefa antiga, use `-Remover` **antes** de trocar o nome.
 - JSON inválido: o servidor escreve o erro no console e segue sem fila.
 
 ---
@@ -451,7 +455,8 @@ extension/              extensão do Chrome (manifest v3) e gerador dos ícones
 fila/
   rodar-fila.mjs        escolhe e roda as tarefas (claude -p), contas, pausar/cancelar
   rodar-fila.ps1        ponto de entrada da tarefa agendada (acha o Node)
-  instalar-agendamento.ps1  cria/remove a tarefa agendada
+  instalar-agendamento.ps1  cria/remove a tarefa agendada (-Simular só mostra o horário)
+  agenda.ps1            horário da fila: valida filaInicio/filaIntervaloMinutos e calcula a próxima execução
   acompanhar-fila.mjs   acompanha ao vivo as sessões da fila
   prompt-fila.md        instruções genéricas do modo automático
 tests/                  testes (node --test), inclusive de segurança

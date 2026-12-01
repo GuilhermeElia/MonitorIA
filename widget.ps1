@@ -129,6 +129,7 @@ $script:peek = $false    # widget aberto a partir da aba
 # ---- estado salvo (posicao, aba, encolhido, configuracoes) ----
 . (Join-Path $here 'widget-config.ps1')
 . (Join-Path $here 'widget-i18n.ps1')
+. (Join-Path $here 'fila\agenda.ps1')
 $script:cfg = Get-WidgetCfgDefault
 $script:TX = @{}           # textos do idioma escolhido (i18n/<idioma>.json)
 $script:lang = 'pt-BR'
@@ -1347,7 +1348,7 @@ function Show-Toast([string]$msg, [string]$icon = 'Warning', [string]$title = 'A
   try { $script:tray.ShowBalloonTip(4000, $title, $msg, [System.Windows.Forms.ToolTipIcon]::$icon) } catch { }
 }
 
-# ---- fila automatica (tarefas/fila.md do projeto do config.json, rodada de hora em hora pelo Agendador do Windows) ----
+# ---- fila automatica (tarefas/fila.md do projeto do config.json, rodada pelo Agendador do Windows no horario do config.json) ----
 # Aba Afazeres: so o botao "Mandar para a fila" (o plano sai dos afazeres enquanto estiver na fila).
 # Aba Fila: ordem numerada, subir/descer, tirar, concluir, relatorio, rodar agora e liga/desliga do automatico.
 $script:GLYPH_QUEUE = [string][char]0xE8FD   # Segoe MDL2: BulletedList
@@ -1444,7 +1445,7 @@ function Switch-FilaAuto {
       Show-Toast 'Automatico desligado. A fila so roda quando voce clicar em rodar agora.' 'Info' 'Fila'
     } else {
       (Get-FilaTaskCom).Enabled = $true
-      Show-Toast 'Automatico ligado. A fila roda sozinha de hora em hora.' 'Info' 'Fila'
+      Show-Toast 'Automatico ligado. A fila roda sozinha no horario agendado.' 'Info' 'Fila'
     }
   } catch { Show-Toast 'Nao consegui mudar o agendamento do Windows.' 'Warning' 'Fila' }
   Get-FilaAuto -Force | Out-Null
@@ -1631,7 +1632,7 @@ function New-TodoRow($i) {
 
   # mandar para a fila automatica
   if (-not $i.feito -and -not $info.fila) {
-    $qb = New-IconButton $script:GLYPH_QUEUE $script:C.green 'Mandar para a fila (o Claude roda sozinho de hora em hora)'
+    $qb = New-IconButton $script:GLYPH_QUEUE $script:C.green 'Mandar para a fila (o Claude roda sozinho no horario agendado)'
     $qb.VerticalAlignment = 'Top'; $qb.Tag = $info
     $qb.Add_MouseLeftButtonUp({ param($s, $e) $e.Handled = $true; Send-ToFila $s.Tag.id })
     [System.Windows.Controls.Grid]::SetColumn($qb, 2); $g.Children.Add($qb) | Out-Null
@@ -1764,21 +1765,25 @@ function New-FilaBar($fila) {
   $t.TextTrimming = 'CharacterEllipsis'; $t.Cursor = [System.Windows.Input.Cursors]::Hand; $t.ToolTip = 'Abrir a fila (tarefas/fila.md)'
   $t.Add_MouseLeftButtonUp({ param($s, $e) $e.Handled = $true; Open-Fila })
   [System.Windows.Controls.Grid]::SetColumn($t, 0); $g.Children.Add($t) | Out-Null
-  $run = New-IconButton $script:GLYPH_PLAY $script:C.green 'Rodar a fila agora (sem esperar a proxima hora)'
+  $run = New-IconButton $script:GLYPH_PLAY $script:C.green 'Rodar a fila agora (sem esperar o proximo horario)'
   $run.Add_MouseLeftButtonUp({ param($s, $e) $e.Handled = $true; Start-Fila })
   [System.Windows.Controls.Grid]::SetColumn($run, 1); $g.Children.Add($run) | Out-Null
   $outer.Children.Add($g) | Out-Null
 
-  # liga/desliga do automatico (tarefa agendada do Windows, de hora em hora)
+  # liga/desliga do automatico (tarefa agendada do Windows; horario em filaInicio/filaIntervaloMinutos do config.json)
   $a = Get-FilaAuto
   $ag = New-Object System.Windows.Controls.Grid
   $ag.Margin = New-Object System.Windows.Thickness(0, 3, 4, 0)
   foreach ($col in @((New-Col 1 'Star'), (New-Col 1 'Auto'))) { $ag.ColumnDefinitions.Add($col) }
   $txt = if (-not $a.existe) { "Autom$($script:ATILDE)tico: agendamento n$($script:ATILDE)o encontrado" }
-  elseif ($a.ligado) { "Autom$($script:ATILDE)tico de hora em hora" + $(if ($a.proxima) { " $($script:DOT) pr$($script:OACUTE)xima $(([datetime]$a.proxima).ToString('HH:mm'))" } else { '' }) }
+  elseif ($a.ligado) { "Autom$($script:ATILDE)tico " + (Format-FilaCada $a.intervalo) + $(if ($a.proxima) { " $($script:DOT) pr$($script:OACUTE)xima $(([datetime]$a.proxima).ToString('HH:mm'))" } else { '' }) }
   else { "Autom$($script:ATILDE)tico desligado $($script:DOT) s$($script:OACUTE) roda no play" }
   $at = New-Text $txt 11 $(if ($a.ligado) { $script:FG } else { $script:MUTED })
   $at.TextTrimming = 'CharacterEllipsis'
+  if ($a.existe) {
+    $at.ToolTip = $(if ($a.inicio) { "Come$([char]0x00E7)a $([char]0x00E0)s $($a.inicio) e repete $(Format-FilaCada $a.intervalo)." } else { "Repete $(Format-FilaCada $a.intervalo)." }) +
+      "`nPara mudar: filaInicio e filaIntervaloMinutos no config.json do MonitorIA e rode fila\instalar-agendamento.ps1."
+  }
   [System.Windows.Controls.Grid]::SetColumn($at, 0); $ag.Children.Add($at) | Out-Null
   if ($a.existe) {
     $pill = New-Object System.Windows.Controls.Border
@@ -1786,7 +1791,7 @@ function New-FilaBar($fila) {
     $pill.Padding = New-Object System.Windows.Thickness(8, 1, 8, 2)
     $pill.Cursor = [System.Windows.Input.Cursors]::Hand
     $pill.Background = $(if ($a.ligado) { $script:Tint.green } else { $script:HOVER })
-    $pill.ToolTip = $(if ($a.ligado) { 'Desligar: a fila para de rodar sozinha (o play continua funcionando)' } else { 'Ligar: a fila volta a rodar sozinha de hora em hora' })
+    $pill.ToolTip = $(if ($a.ligado) { 'Desligar: a fila para de rodar sozinha (o play continua funcionando)' } else { 'Ligar: a fila volta a rodar sozinha no horario agendado' })
     $pt = New-Text $(if ($a.ligado) { 'Ligado' } else { 'Desligado' }) 11 $(if ($a.ligado) { $script:C.green } else { $script:MUTED })
     $pt.FontWeight = 'SemiBold'
     $pill.Child = $pt
@@ -2522,7 +2527,7 @@ function Use-LiveData($data) {
 # quando os dados mudaram (o campo "now", que muda sempre, e ignorado na comparacao).
 $script:FILA_READER = @'
 param($name)
-$info = @{ existe = $false; ligado = $false; proxima = $null }
+$info = @{ existe = $false; ligado = $false; proxima = $null; intervalo = 0; inicio = $null }
 try {
   $svc = New-Object -ComObject Schedule.Service
   $svc.Connect()
@@ -2531,6 +2536,16 @@ try {
   $info.ligado = [bool]$t.Enabled
   $n = $t.NextRunTime
   if ($info.ligado -and $n -is [datetime] -and $n.Year -gt 2000) { $info.proxima = $n }
+  try {
+    # horario do primeiro gatilho: inicio (HH:mm do StartBoundary) e intervalo de repeticao (ISO 8601, ex.: PT1H)
+    foreach ($g in $t.Definition.Triggers) {
+      $iso = [string]$g.Repetition.Interval
+      if ($iso) { $info.intervalo = [int][System.Xml.XmlConvert]::ToTimeSpan($iso).TotalMinutes }
+      $m = [regex]::Match([string]$g.StartBoundary, 'T(\d\d:\d\d)')
+      if ($m.Success) { $info.inicio = $m.Groups[1].Value }
+      break
+    }
+  } catch { $info.intervalo = 0 }  # gatilho ilegivel: o widget mostra "1x por dia", sem quebrar a aba
 } catch { $info.existe = $false }
 return $info
 '@

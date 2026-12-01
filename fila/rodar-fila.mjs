@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Dispara as tarefas da fila do projeto (<projeto>/tarefas/fila.md) com o Claude Code sem interface (claude -p).
 // Projeto: config.json do MonitorIA (ver config.mjs); sem ele, a pasta atual (WorkingDirectory da tarefa agendada).
-// Chamado de hora em hora pelo Agendador do Windows, via rodar-fila.ps1.
+// Chamado pelo Agendador do Windows no horario do config.json (filaInicio/filaIntervaloMinutos), via rodar-fila.ps1.
 //
 // Regras (ver README.md do MonitorIA):
 //  - Ordem: "Em andamento" parado (interrompido) é retomado primeiro; depois "Pendentes" de cima para baixo.
@@ -13,7 +13,7 @@
 //    move para "Aguardando autorização de commit" ou "Bloqueadas". As instruções vão no prompt de sistema
 //    (--append-system-prompt): <projeto>/tarefas/prompt-fila.md, ou o fila/prompt-fila.md genérico do MonitorIA.
 //  - Bateu o limite de uso: passa para a próxima conta (ver "Contas" abaixo); com todas no limite, para de
-//    iniciar tarefas (tenta de novo na próxima hora). Tarefa que roda e não sai do lugar não é repetida
+//    iniciar tarefas (tenta de novo na próxima execução agendada). Tarefa que roda e não sai do lugar não é repetida
 //    na mesma execução.
 //
 // Marcas escondidas no fim da linha (comentários HTML, invisíveis no Markdown):
@@ -463,7 +463,7 @@ async function main() {
             log(`Limite de uso na ${job.conta.nome} em "${job.texto}". Continua na ${prox.nome}.`);
           } else {
             limite = true;
-            log(`Limite de uso atingido em "${job.texto}" (${job.conta.nome}; todas as contas da fila bateram o limite). Nao inicia mais nada; tenta de novo na proxima hora.`);
+            log(`Limite de uso atingido em "${job.texto}" (${job.conta.nome}; todas as contas da fila bateram o limite). Nao inicia mais nada; tenta de novo na proxima execucao agendada.`);
           }
         } else if (naoSaiu) {
           ignorar.add(id);
@@ -500,7 +500,7 @@ async function main() {
       // espera alguma terminar ou o próximo controle
       if (terminadas.length === 0) await esperar(CONTROLE_MS);
     }
-    if (iniciadas === 0 && limite) log('Todas as contas da fila estao no limite de uso. Tenta de novo na proxima hora.');
+    if (iniciadas === 0 && limite) log('Todas as contas da fila estao no limite de uso. Tenta de novo na proxima execucao agendada.');
     else if (iniciadas === 0) log('Nada para rodar agora (fila vazia, pausada ou tarefas esperando dependencias).');
     return 0;
   } finally {
