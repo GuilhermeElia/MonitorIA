@@ -25,7 +25,7 @@ O widget e o servidor rodam desta pasta (o caminho legado `~/.claude/tools/chat-
 - **Só definição pura:** o que vale hoje (regra, comportamento, limite, risco aceito). Sem nomes de pessoas, citações de conversas, "motivo" entre aspas nem caminhos de uma máquina específica. Uma justificativa técnica entra só quando faz parte da regra.
 - Definição alterada: reescrever o texto para o estado atual, sem manter a versão antiga riscada. O histórico fica no git.
 - Se o assunto não existir, criar o arquivo e incluí-lo no índice `decisoes/README.md`.
-- Mudanças que afetam como um projeto usa a fila também são citadas no `decisoes/` daquele projeto.
+- **Nada do MonitorIA vai para os projetos que usam a fila:** decisões, documentação e commits sobre o monitor e a fila ficam só aqui. Nunca registrar nem commitar nada disso no repositório de um projeto.
 
 ## Regras de trabalho
 
