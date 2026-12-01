@@ -423,7 +423,9 @@ fila/
   instalar-agendamento.ps1  cria/remove a tarefa agendada
   acompanhar-fila.mjs   acompanha ao vivo as sessões da fila
   prompt-fila.md        instruções genéricas do modo automático
-tests/                  testes (node --test)
+tests/                  testes (node --test), inclusive de segurança
+decisoes/               registro das decisões, por assunto (monitor, fila)
+CLAUDE.md               regras para o Claude Code trabalhar neste repositório
 ```
 
 ---

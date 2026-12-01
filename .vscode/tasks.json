@@ -1,0 +1,20 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Acompanhar fila automática",
+      "detail": "Mostra ao vivo cada passo do Claude da fila (principal, dev, revisor, tester) do projeto configurado no config.json.",
+      "type": "process",
+      "command": "node",
+      "args": ["${workspaceFolder}/fila/acompanhar-fila.mjs"],
+      "isBackground": true,
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "focus": false,
+        "clear": true
+      }
+    }
+  ]
+}
