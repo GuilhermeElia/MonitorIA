@@ -262,7 +262,19 @@ function Open-Markdown([string]$p) {
     Show-Toast 'Arquivo nao encontrado (so abro .md da pasta de relatorios).' 'Warning' 'Fila'
     return
   }
-  try { Start-Process -FilePath $p } catch { }
+  # 1) programa padrao do Windows para .md; 2) sem associacao (Start-Process da "Aplicativo nao encontrado"):
+  # VS Code pela URL vscode://file/ (so abre o arquivo como texto); 3) Bloco de Notas, com o caminho como argumento.
+  try { Start-Process -FilePath $p -ErrorAction Stop; return } catch { <# sem programa associado: tenta o proximo #> }
+  try {
+    $full = [System.IO.Path]::GetFullPath($p)
+    $partes = @($full -split '\\' | ForEach-Object { [uri]::EscapeDataString($_) })
+    # o drive (C:) fica sem codificar o ':'
+    $partes[0] = $full.Substring(0, 2)
+    Start-Process -FilePath ('vscode://file/' + ($partes -join '/')) -ErrorAction Stop
+    return
+  } catch { <# VS Code nao instalado: tenta o Bloco de Notas #> }
+  try { Start-Process -FilePath 'notepad.exe' -ArgumentList @("`"$p`"") -ErrorAction Stop }
+  catch { Show-Toast 'Nao consegui abrir o arquivo (nenhum programa para .md).' 'Warning' 'Fila' }
 }
 function Get-VsCodeUrl([string]$id) { return "vscode://anthropic.claude-code/open?session=$([uri]::EscapeDataString($id))" }
 

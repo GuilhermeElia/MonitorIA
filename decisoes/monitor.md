@@ -109,7 +109,7 @@ Ser local não basta: um site aberto no navegador consegue falar com `localhost`
 - **Arquivos:**
   - `/api/session` valida os parâmetros e não lê fora da pasta de projetos;
   - link de relatório só vale para `.md` dentro de `tarefas/relatorios`, inclusive com caminho codificado (`%2e%2e`);
-  - o widget só abre com `Start-Process` URLs próprias ou `.md` existente (`Open-Markdown`).
+  - o widget só abre com `Start-Process` URLs próprias ou `.md` existente (`Open-Markdown`). O `.md` abre no programa padrão do Windows; sem programa associado, no VS Code (`vscode://file/`) e, sem VS Code, no Bloco de Notas. Se nada abrir, aparece um aviso (2026-12-01).
 - **Comandos:** processos chamados com lista de argumentos, sem shell. Nome de conta limpo de metacaracteres antes de entrar no `abrir-claude.cmd`.
 - **Painel web:** todo texto dinâmico passa pelo `esc()`.
 - **Testes:** `tests/seguranca.test.mjs` (Host, modo rede, token, rotas de escrita, `/api/session`, links de relatório).
