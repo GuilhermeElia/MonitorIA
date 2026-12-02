@@ -512,7 +512,8 @@ function Get-HexBrush([string]$hex) {
   return $script:brushCache[$hex]
 }
 
-# lista de contas vinda do servidor; servidor antigo (sem "profiles") vira uma conta so
+# lista de contas vinda do servidor; servidor antigo (sem "profiles") vira uma conta so.
+# Quem usa .Count ou [0] chama com @(Get-Profiles ...): com 1 conta o PowerShell devolve o objeto solto, sem .Count
 function Get-Profiles($data) {
   if ($data -and $data.profiles) { return @($data.profiles) }
   return @([pscustomobject]@{
@@ -583,7 +584,7 @@ function Send-Api([string]$url, $obj) {
 
 # troca os logins entre a conta principal (1a do perfis.json) e a escolhida (ou a 2a)
 function Invoke-TrocarContas {
-  $profs = Get-Profiles $script:data
+  $profs = @(Get-Profiles $script:data)
   if ($profs.Count -lt 2) { return }
   $a = $profs[0]
   $b = @($profs | Where-Object { [string]$_.id -eq $script:perfilSel -and [string]$_.id -ne [string]$a.id })[0]
@@ -618,7 +619,7 @@ function Read-NomeConta([string]$pergunta, [string]$titulo, [string]$padrao) {
 
 # botao + : conta nova (pasta ~/.claude-contaN) e abre o terminal para o login
 function Invoke-NovaConta {
-  $n = (Get-Profiles $script:data).Count + 1
+  $n = @(Get-Profiles $script:data).Count + 1
   $nome = Read-NomeConta (T 'conta.novaPergunta') (T 'conta.novaTitulo') (T 'conta.novaPadrao' $n)
   if (-not $nome) { return }
   $r = Invoke-PerfilOp @{ op = 'criar'; nome = $nome } (T 'conta.nova')
@@ -675,6 +676,7 @@ function New-Chip([string]$id, [string]$label, $brush, [string]$tip) {
 # faixa "Todas | C1 | C2 | + ........ Trocar", como abas de navegador: + cria conta, botao direito na sigla
 # entra, renomeia, liga/desliga na fila ou tira. Com 1 conta so aparecem a sigla e o +.
 function Set-PerfilBar($profs) {
+  $profs = @($profs)
   $bar = $script:PerfilBar
   $bar.Children.Clear(); $bar.ColumnDefinitions.Clear()
   if ($profs.Count -lt 1 -or -not $profs[0].id) { $bar.Visibility = 'Collapsed'; return }   # servidor antigo, sem contas
@@ -728,10 +730,10 @@ function Set-PerfilBar($profs) {
 }
 
 function Set-TopBar($data) {
-  $all = Get-Profiles $data
+  $all = @(Get-Profiles $data)
   $multi = $all.Count -gt 1
   Set-PerfilBar $all
-  $profs = Get-ShownProfiles $all
+  $profs = @(Get-ShownProfiles $all)
   $script:Plans.Children.Clear()
   $script:Plans.Visibility = $(if ($script:cfg.mostrarPlano) { 'Visible' } else { 'Collapsed' })
   $script:Agent.Visibility = $(if ($script:cfg.mostrarAgente) { 'Visible' } else { 'Collapsed' })
@@ -2551,7 +2553,7 @@ function Render {
       if ($pl) { $frameSig += "|$($pl.at)|$($pl.session.percent)|$($pl.session.resetsAt)|$($pl.week.percent)|$($pl.week.resetsAt)" }
     }
   }
-  $script:multiPerfil = (Get-Profiles $data).Count -gt 1
+  $script:multiPerfil = @(Get-Profiles $data).Count -gt 1
   if ($frameSig -ne $script:lastFrameSig) {
     $script:lastFrameSig = $frameSig
     Render-Frame $data $items
@@ -2654,9 +2656,9 @@ function Render-Frame($data, $items) {
       Set-Counts ([pscustomobject]$cnt)
     } else { $script:Counts.Children.Clear() }
     # uso do plano tambem aparece na barrinha encolhida (dolar no tooltip); com 2+ contas, uma sigla por conta
-    $allP = Get-Profiles $data
+    $allP = @(Get-Profiles $data)
     $multi = $allP.Count -gt 1
-    $profs = Get-ShownProfiles $allP
+    $profs = @(Get-ShownProfiles $allP)
     $mini = New-Object System.Windows.Controls.TextBlock
     $mini.FontSize = 12; $mini.VerticalAlignment = 'Center'; $mini.Margin = New-Object System.Windows.Thickness(2, 0, 4, 0)
     $first = $true

@@ -78,7 +78,7 @@
 ## Contas do Claude (2026-11-30)
 
 - Cada conta é uma pasta de configuração (`CLAUDE_CONFIG_DIR`). A padrão é `~/.claude`; as extras são `~/.claude-contaN`.
-- **`perfis.json`:** `{ perfis: [{ id, nome, sigla, dir, cor, fila? }] }`, relido a cada leitura (conta nova entra sem reiniciar). Backup em `perfis.json.bak` a cada gravação. Sem o arquivo, só a conta padrão.
+- **`perfis.json`:** `{ perfis: [{ id, nome, sigla, dir, cor, fila? }] }`, relido a cada leitura (conta nova entra sem reiniciar). Backup em `perfis.json.bak` a cada gravação. Sem o arquivo (ou com a lista vazia), vale a conta inicial: "Conta 1", id `conta1`, na pasta do `CLAUDE_CONFIG_DIR` ou em `~/.claude`. Ela pode ser renomeada e tirada da fila, e vira a primeira linha do arquivo na primeira alteração. Aceita BOM; com JSON inválido, nenhuma alteração é gravada (2026-12-02).
 - O monitor mostra, por conta: uso de 5 h e da semana, e-mail, gasto e a conta de cada chat.
 - **Seletor:**
   - a faixa `Todas | C1 | C2 | +` filtra barras de uso, chats e contadores; a escolha fica salva;
