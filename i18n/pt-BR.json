@@ -151,5 +151,16 @@
   "config.filaSalvo": "Horário da fila salvo. Próxima execução: {0}.",
   "config.filaErro": "Não consegui salvar o horário da fila: {0}",
   "config.filaInvalido": "Horário inválido. Use HH:mm, por exemplo 05:20.",
-  "config.filaOcupado": "Ainda salvando o horário anterior. Espere alguns segundos."
+  "config.filaOcupado": "Ainda salvando o horário anterior. Espere alguns segundos.",
+  "config.filaLimite5h": "Parar com uso de 5 h em",
+  "config.filaLimiteSemana": "Parar com uso da semana em",
+  "config.filaNaoParar": "Não parar",
+  "config.filaLimiteDica": "Ao chegar nessa %, a fila para e o automático desliga. Com mais de uma conta, só quando todas chegarem.",
+  "fila.parouLimite": "A fila parou: {0}. O automático foi desligado.",
+  "fila.desligadoLimite": "Desligado pelo limite: {0}.",
+  "fila.acimaLimite": "A fila não vai rodar: {0}. Aumente o limite na engrenagem ou espere o uso baixar.",
+  "config.filaLimiteErro": "Não consegui salvar o limite: {0}",
+  "fila.ligadoAcima": "Atenção: {0}. A fila vai parar de novo no próximo horário.",
+  "fila.motivo5h": "uso de 5 h em {0}% (limite {1}%)",
+  "fila.motivoSemana": "uso da semana em {0}% (limite {1}%)"
 }

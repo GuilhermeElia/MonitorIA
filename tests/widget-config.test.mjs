@@ -172,7 +172,7 @@ test('i18n: todo idioma tem as mesmas chaves do pt-BR, com os mesmos {0} {1}', (
 test('i18n: toda chave usada no widget.ps1 existe no pt-BR (e nenhuma sobra sem uso)', () => {
   const base = lerIdioma('pt-BR');
   const src = fs.readFileSync(path.join(RAIZ, 'widget.ps1'), 'utf8');
-  const prefixos = 'tab|header|tempo|chat|vazio|plano|mini|agente|conta|oi|dock|menu|config';
+  const prefixos = 'tab|header|tempo|chat|vazio|plano|mini|agente|conta|oi|dock|menu|config|fila';
   const usadas = new Set(
     [...src.matchAll(new RegExp(`'((?:${prefixos})\\.[A-Za-z0-9]+)'`, 'g'))]
       .map((m) => m[1])

@@ -2,5 +2,7 @@
   "projeto": "~/MeuProjeto",
   "tarefaAgendada": "MeuProjeto - fila do Claude",
   "filaInicio": "00:00",
-  "filaIntervaloMinutos": 60
+  "filaIntervaloMinutos": 60,
+  "filaLimite5h": 0,
+  "filaLimiteSemana": 0
 }

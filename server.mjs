@@ -16,7 +16,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { lerConfig } from './config.mjs';
+import { lerConfig, toPlan, motivoDoLimite } from './config.mjs';
 
 const args = process.argv.slice(2);
 const arg = (name, def) => {
@@ -763,6 +763,19 @@ function comId(line) {
   return [`${line.replace(/\s+$/, '')} <!-- id:${id} -->`, id];
 }
 
+/**
+ * Limite de uso da fila: os valores do config.json (relidos sempre, porque mudam pela engrenagem), se todas as contas
+ * da fila já chegaram nele, e a última parada feita pelo rodar-fila.mjs (tarefas/.limite-uso.json).
+ */
+async function estadoLimiteUso(profiles) {
+  const { h5, semana } = lerConfig().limiteUso;
+  const contas = profiles.filter((p) => p.fila !== false && p.email);
+  const motivos = contas.map((p) => motivoDoLimite(p.plan, { h5, semana })).filter(Boolean);
+  const j = await readMeta(path.join(path.dirname(FILA_FILE), '.limite-uso.json'));
+  const parada = j && typeof j.em === 'string' && typeof j.motivo === 'string' ? { em: j.em, motivo: j.motivo } : null;
+  return { h5, semana, atingido: contas.length > 0 && motivos.length === contas.length, motivo: motivos[0] ?? null, parada };
+}
+
 async function loadFila() {
   if (!FILA_FILE) return null;
   let txt; try { txt = await fsp.readFile(FILA_FILE, 'utf8'); } catch { return null; }
@@ -1025,14 +1038,6 @@ function perfilState(id) {
   let s = perfisState.get(id);
   if (!s) { s = { plan: null, busy: false, email: null }; perfisState.set(id, s); }
   return s;
-}
-
-function toPlan(rl, at, source) {
-  if (!rl) return null;
-  const pick = (w) => (w && typeof w.utilization === 'number' ? { percent: Math.round(w.utilization), resetsAt: w.resets_at || null } : null);
-  const session = pick(rl.five_hour);
-  const week = pick(rl.seven_day);
-  return session || week ? { at, source, session, week } : null;
 }
 
 /** Lê do .claude.json da conta o cache de uso que a própria CLI grava (pode estar desatualizado) e o e-mail logado. */
@@ -1466,7 +1471,7 @@ async function live() {
   // afazeres: liga cada plano enviado para um chat ao chat que nasceu com aquele texto
   const todos = await readTodos();
   const filaLida = await readFila();
-  const fila = filaLida ? { file: FILA_FILE, tarefaAgendada: CONFIG.tarefaAgendada, counts: filaLida.counts, entries: filaLida.entries, execucao: filaLida.execucao } : null;
+  const fila = filaLida ? { file: FILA_FILE, tarefaAgendada: CONFIG.tarefaAgendada, counts: filaLida.counts, entries: filaLida.entries, execucao: filaLida.execucao, limiteUso: await estadoLimiteUso(data.profiles) } : null;
   const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
   for (const t of todos.temas) {
     for (const it of t.itens) {

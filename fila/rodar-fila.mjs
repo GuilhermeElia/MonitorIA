@@ -32,6 +32,10 @@
 // login e sem "fila": false. Cada tarefa roda na primeira conta que ainda não bateu o limite de uso
 // (CLAUDE_CONFIG_DIR = pasta da conta). Bateu o limite: a tarefa recomeça na próxima conta; só para
 // quando todas bateram. Sem perfis.json, usa a conta do ambiente (como antes).
+//
+// Limite de uso escolhido (filaLimite5h / filaLimiteSemana no config.json, relidos a cada conferência): a conta que
+// chega nele sai da fila e a tarefa dela é parada (fica em "Em andamento" e continua na próxima conta, se houver).
+// Com todas as contas nele, a fila para e a tarefa agendada é desligada; o motivo fica em tarefas/.limite-uso.json.
 
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -40,7 +44,8 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { lerConfig, arquivoDoPromptDaFila, RAIZ_MONITOR } from '../config.mjs';
+import { lerConfig, arquivoDoPromptDaFila, motivoDoLimite, toPlan, RAIZ_MONITOR } from '../config.mjs';
+import { probeUsage } from '../usage-probe.mjs';
 
 const CONFIG = lerConfig();
 const RAIZ = CONFIG.projeto ?? process.cwd();
@@ -48,6 +53,7 @@ const FILA = CONFIG.filaFile ?? path.join(RAIZ, 'tarefas', 'fila.md');
 const LOGS = path.join(path.dirname(FILA), 'logs');
 const TRAVA = path.join(path.dirname(FILA), '.rodando.lock');
 const EXECUCAO = path.join(path.dirname(FILA), '.execucao.json');
+const PARADA_USO = path.join(path.dirname(FILA), '.limite-uso.json');
 const CLAUDE = process.env.CLAUDE_EXE || path.join(os.homedir(), '.local', 'bin', 'claude.exe');
 const PERFIS = process.env.FILA_PERFIS || path.join(RAIZ_MONITOR, 'perfis.json');
 
@@ -55,6 +61,8 @@ export const MAX_SIMULTANEAS = 3;
 const MAX_TAREFAS = 10; // por execução
 const DIAS_DE_LOG = 30;
 const CONTROLE_MS = Number(process.env.FILA_CONTROLE_MS) || 2000; // de quanto em quanto confere pausar/cancelar
+const USO_MS = Number(process.env.FILA_USO_MS) || 60_000; // de quanto em quanto confere o limite de uso escolhido
+const USO_VELHO_MS = 10 * 60_000; // uso do monitor mais velho que isso não vale: pergunta à CLI
 // "You've hit your 5-hour limit" também conta (antes só "hit your limit" e a fila seguia tentando as outras)
 export const LIMITE_RE = /usage limit|hit your (\S+ )?limit|\d+-hour limit|limit reached|rate.?limit|limite de uso/i;
 
@@ -197,6 +205,46 @@ async function lerMonitor() {
     const r = await fetch(process.env.FILA_MONITOR_URL || 'http://127.0.0.1:4317/api/live', { signal: AbortSignal.timeout(4000) });
     return r.ok ? await r.json() : null;
   } catch { return null; } // monitor desligado: descobre o limite rodando
+}
+
+/**
+ * Uso do plano de uma conta: o do monitor, se for recente; senão, pergunta à CLI do Claude (não gasta uso).
+ * null = não deu para saber.
+ */
+async function usoDaConta(conta, live) {
+  const p = (live && Array.isArray(live.profiles) ? live.profiles : []).find((x) => x && x.id === conta.id);
+  const recente = p && p.plan && p.plan.source === 'live' && Date.now() - Date.parse(p.plan.at) < USO_VELHO_MS;
+  if (recente) return p.plan;
+  if (process.env.FILA_FAKE_CLAUDE) return null; // teste: não chama a CLI
+  const configDir = conta.dir ? (conta.isDefault ? null : conta.dir) : process.env.CLAUDE_CONFIG_DIR || null;
+  try {
+    const r = await probeUsage({ configDir, exe: CLAUDE });
+    return toPlan(r && r.rate_limits, new Date().toISOString(), 'live');
+  } catch (e) {
+    log(`Nao consegui ler o uso da ${conta.nome}: ${e instanceof Error ? e.message : String(e)}`);
+    return null;
+  }
+}
+
+/** Desliga a tarefa agendada (o "automático" do widget). Devolve o erro, ou null se deu certo. */
+function desligarAutomatico() {
+  if (process.env.FILA_FAKE_CLAUDE) { // teste: nunca mexe no Agendador de verdade
+    if (process.env.FILA_FAKE_AGENDADOR) fs.appendFileSync(process.env.FILA_FAKE_AGENDADOR, `${CONFIG.tarefaAgendada}\n`);
+    return null;
+  }
+  const exe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'schtasks.exe');
+  const r = spawnSync(exe, ['/Change', '/TN', CONFIG.tarefaAgendada, '/DISABLE'], { windowsHide: true, encoding: 'utf8' });
+  if (r.status === 0) return null;
+  return (r.error ? r.error.message : r.stderr || r.stdout || '').trim() || `schtasks saiu com codigo ${r.status}`;
+}
+
+/** Guarda quando e por que a fila parou sozinha (o widget mostra). */
+function gravarParada(motivo) {
+  const tmp = `${PARADA_USO}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(tmp, JSON.stringify({ em: new Date().toISOString(), motivo }, null, 2), 'utf8');
+    fs.renameSync(tmp, PARADA_USO);
+  } catch (e) { log(`Nao consegui gravar ${PARADA_USO}: ${e.message}`); }
 }
 
 function lerJson(arq) {
@@ -396,7 +444,7 @@ async function main() {
 
     if (!process.env.FILA_FAKE_CLAUDE && !fs.existsSync(CLAUDE)) { log(`claude.exe nao encontrado em ${CLAUDE}. Saindo.`); return 1; }
 
-    /** @type {Map<string, {paralelo: boolean, texto: string, arq: string, fim: Promise<number>, pid: number | null, inicio: string, parando?: 'pausar' | 'cancelar'}>} */
+    /** @type {Map<string, {paralelo: boolean, texto: string, arq: string, fim: Promise<number>, pid: number | null, inicio: string, conta: any, parando?: 'pausar' | 'cancelar' | 'limite'}>} */
     const emExecucao = new Map();
     const ignorar = new Set();
     /** @type {Array<[string, number]>} tarefas que terminaram e ainda não foram tratadas */
@@ -412,6 +460,50 @@ async function main() {
     /** contas que bateram o limite de uso nesta execução */
     const esgotadas = new Set();
     if (!contas.length) { log('Nenhuma conta com login liberada para a fila (perfis.json do monitor). Saindo.'); return 0; }
+    /** contas que chegaram no limite de uso escolhido (id -> motivo); refeito a cada conferência @type {Map<string, string>} */
+    let noTeto = new Map();
+    /** contas que não podem receber tarefa agora */
+    const fora = () => new Set([...esgotadas, ...noTeto.keys()]);
+    let conferindo = false;
+    let conferidoEm = 0;
+    let automaticoDesligado = false;
+    let erroConfig = null;
+    const conferirUso = async () => {
+      conferindo = true;
+      try {
+        const { limiteUso, erro } = lerConfig();
+        if (erro && erro !== erroConfig) log(erro);
+        erroConfig = erro;
+        const novo = new Map();
+        if (limiteUso.h5 || limiteUso.semana) {
+          const live = await lerMonitor();
+          await Promise.all(contas.map(async (c) => {
+            const plan = await usoDaConta(c, live);
+            // sem leitura agora: mantém o que se sabia (a fila só para com uso confirmado)
+            const motivo = plan ? motivoDoLimite(plan, limiteUso) : noTeto.get(c.id) ?? null;
+            if (motivo) novo.set(c.id, motivo);
+          }));
+        }
+        for (const c of contas) {
+          if (novo.has(c.id) && !noTeto.has(c.id)) log(`${c.nome}: ${novo.get(c.id)}. Sai da fila ate o uso baixar.`);
+        }
+        noTeto = novo;
+        if (!automaticoDesligado && contas.every((c) => noTeto.has(c.id))) {
+          automaticoDesligado = true; // tenta uma vez por execução; se falhar, a próxima tenta de novo
+          const motivo = noTeto.get(contas[0].id) ?? '';
+          const erroAg = desligarAutomatico();
+          if (erroAg) log(`Limite de uso escolhido atingido, mas nao consegui desligar a tarefa agendada: ${erroAg}`);
+          else { gravarParada(motivo); log(`Limite de uso escolhido atingido (${motivo}). Fila parada e automatico desligado; ligue de novo na aba Fila.`); }
+        }
+      } catch (e) {
+        log(`Erro ao conferir o limite de uso: ${e instanceof Error ? e.message : String(e)}`);
+      } finally {
+        conferidoEm = Date.now();
+        conferindo = false;
+        acordar();
+      }
+    };
+    await conferirUso();
     const cheias = noLimiteSegundoMonitor(await lerMonitor());
     for (const c of contas) {
       if (cheias.has(c.id)) { esgotadas.add(c.id); log(`${c.nome} ja esta no limite de uso (monitor de chats); fica de fora nesta execucao.`); }
@@ -419,6 +511,17 @@ async function main() {
     if (!contaLivre(contas, esgotadas)) limite = true;
 
     for (;;) {
+      // 0. limite de uso escolhido: confere em segundo plano e para as tarefas das contas que chegaram nele
+      if (!conferindo && Date.now() - conferidoEm >= USO_MS) conferirUso();
+      for (const [id, job] of emExecucao) {
+        const motivo = noTeto.get(job.conta.id);
+        if (!motivo || job.parando) continue;
+        job.parando = 'limite';
+        log(`Parando pelo limite de uso (${job.conta.nome}: ${motivo}): "${job.texto}" [${id}] (PID ${job.pid ?? '?'}).`);
+        matar(job.pid);
+        gravarExecucao(emExecucao);
+      }
+
       // 1. pausar/cancelar pedidos pelo monitor (marcas na linha)
       const fc = await lerFila();
       if (fc) {
@@ -443,6 +546,11 @@ async function main() {
         emExecucao.delete(id);
         gravarExecucao(emExecucao);
         if (!job) continue;
+        if (job.parando === 'limite') {
+          try { fs.appendFileSync(job.arq, `\n[rodar-fila] parada pelo limite de uso em ${agora()}\n`); } catch { /* sem log */ }
+          log(`Parada pelo limite de uso: "${job.texto}". Continua de onde parou ${contaLivre(contas, fora()) ? 'na proxima conta' : 'quando o uso baixar'}.`);
+          continue; // não vai para `ignorar`: com outra conta livre, volta a rodar nesta execução
+        }
         if (job.parando) {
           const quem = job.parando === 'cancelar' ? 'cancelada' : 'pausada';
           try { fs.appendFileSync(job.arq, `\n[rodar-fila] ${quem} pelo monitor de chats em ${agora()}\n`); } catch { /* sem log */ }
@@ -458,7 +566,7 @@ async function main() {
         // só é limite se a tarefa não terminou (uma tarefa sobre "rate limit" pode citar o termo no resumo)
         if (naoSaiu && LIMITE_RE.test(saida)) {
           esgotadas.add(job.conta.id);
-          const prox = contaLivre(contas, esgotadas);
+          const prox = contaLivre(contas, fora());
           if (prox) {
             log(`Limite de uso na ${job.conta.nome} em "${job.texto}". Continua na ${prox.nome}.`);
           } else {
@@ -479,7 +587,7 @@ async function main() {
         const vagas = Math.min(MAX_SIMULTANEAS - emExecucao.size, MAX_TAREFAS - iniciadas);
         const prox = f ? proximas(f.tasks, emExecucao, ignorar, vagas) : [];
         for (const t of prox) {
-          const conta = contaLivre(contas, esgotadas);
+          const conta = contaLivre(contas, fora());
           if (!conta) break;
           try {
             const c = garantirConfianca(conta);
@@ -500,7 +608,8 @@ async function main() {
       // espera alguma terminar ou o próximo controle
       if (terminadas.length === 0) await esperar(CONTROLE_MS);
     }
-    if (iniciadas === 0 && limite) log('Todas as contas da fila estao no limite de uso. Tenta de novo na proxima execucao agendada.');
+    if (noTeto.size && !contaLivre(contas, fora())) log('Nenhuma conta abaixo do limite de uso. Nada mais roda nesta execucao.');
+    else if (iniciadas === 0 && limite) log('Todas as contas da fila estao no limite de uso. Tenta de novo na proxima execucao agendada.');
     else if (iniciadas === 0) log('Nada para rodar agora (fila vazia, pausada ou tarefas esperando dependencias).');
     return 0;
   } finally {

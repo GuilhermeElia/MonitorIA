@@ -5,9 +5,11 @@
 //   "projeto": "~/MeuProjeto",                     pasta do projeto onde a fila roda (tarefas/fila.md fica nela)
 //   "tarefaAgendada": "MeuProjeto - fila do Claude" nome da tarefa do Agendador do Windows (padrão: "<pasta> - fila do Claude")
 //   "filaInicio": "05:20", "filaIntervaloMinutos": 60  horário da fila; lidos só pelo fila/agenda.ps1 (instalador e widget)
+//   "filaLimite5h": 80, "filaLimiteSemana": 90     a fila para e desliga o automático ao chegar nessa % de uso (0 ou ausente = não para)
 // }
 //
 // Variáveis de ambiente têm prioridade: MONITORIA_PROJETO, CHAT_MONITOR_FILA / FILA_FILE (arquivo da fila).
+// MONITORIA_CONFIG troca o arquivo de configuração (usado nos testes).
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,7 +25,7 @@ export const expandHome = (p, home = os.homedir()) => p.replace(/^~(?=$|[\\/])/,
  * Lê a configuração. `projeto` é null quando nada foi configurado (a fila fica desligada no monitor).
  * @param {{ file?: string, env?: NodeJS.ProcessEnv, home?: string }} [opts]
  */
-export function lerConfig({ file = path.join(RAIZ_MONITOR, 'config.json'), env = process.env, home = os.homedir() } = {}) {
+export function lerConfig({ env = process.env, file = env.MONITORIA_CONFIG || path.join(RAIZ_MONITOR, 'config.json'), home = os.homedir() } = {}) {
   /** @type {Record<string, unknown>} */
   let j = {};
   let erro = null;
@@ -40,7 +42,47 @@ export function lerConfig({ file = path.join(RAIZ_MONITOR, 'config.json'), env =
   const filaEnv = texto(env.FILA_FILE) ?? texto(env.CHAT_MONITOR_FILA);
   const filaFile = filaEnv ? path.resolve(expandHome(filaEnv, home)) : projeto ? path.join(projeto, 'tarefas', 'fila.md') : null;
   const tarefaAgendada = texto(j.tarefaAgendada) ?? (projeto ? `${path.basename(projeto)} - fila do Claude` : 'Fila do Claude');
-  return { projeto, filaFile, tarefaAgendada, erro };
+  const { limites: limiteUso, erro: erroLimite } = lerLimiteUso(j);
+  return { projeto, filaFile, tarefaAgendada, limiteUso, erro: erro ?? erroLimite };
+}
+
+/**
+ * Limites de uso da fila (em %): filaLimite5h e filaLimiteSemana, inteiros de 1 a 100. Ausente, null ou 0 = não
+ * para. Valor inválido não vale e vem explicado em `erro`.
+ * @returns {{ limites: { h5: number | null, semana: number | null }, erro: string | null }}
+ */
+export function lerLimiteUso(j) {
+  const erros = [];
+  const ler = (campo) => {
+    const v = j ? j[campo] : null;
+    if (v === undefined || v === null || v === 0) return null;
+    if (Number.isInteger(v) && v >= 1 && v <= 100) return v;
+    erros.push(`${campo} inválido no config.json: use um número inteiro de 1 a 100 (0 = não parar).`);
+    return null;
+  };
+  const limites = { h5: ler('filaLimite5h'), semana: ler('filaLimiteSemana') };
+  return { limites, erro: erros.length ? erros.join(' ') : null };
+}
+
+/** Uso do plano no formato do monitor, a partir do rate_limits da CLI (ou do cache dela). */
+export function toPlan(rl, at, source) {
+  if (!rl) return null;
+  const pick = (w) => (w && typeof w.utilization === 'number' ? { percent: Math.round(w.utilization), resetsAt: w.resets_at || null } : null);
+  const session = pick(rl.five_hour);
+  const week = pick(rl.seven_day);
+  return session || week ? { at, source, session, week } : null;
+}
+
+/**
+ * Diz se o uso de uma conta chegou ao limite da fila: texto do motivo ("uso de 5 h em 82% (limite 80%)") ou null.
+ * Uso cujo reset já passou não conta.
+ */
+export function motivoDoLimite(plan, limites, agoraMs = Date.now()) {
+  if (!plan || !limites) return null;
+  const chegou = (j, lim) => lim && j && typeof j.percent === 'number' && j.percent >= lim && !(Date.parse(j.resetsAt) <= agoraMs);
+  if (chegou(plan.session, limites.h5)) return `uso de 5 h em ${plan.session.percent}% (limite ${limites.h5}%)`;
+  if (chegou(plan.week, limites.semana)) return `uso da semana em ${plan.week.percent}% (limite ${limites.semana}%)`;
+  return null;
 }
 
 /**

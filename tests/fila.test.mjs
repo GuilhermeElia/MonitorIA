@@ -42,6 +42,7 @@ function rodar(proj, extra = []) {
     env: {
       ...process.env,
       MONITORIA_PROJETO: proj,
+      MONITORIA_CONFIG: path.join(proj, 'sem-config.json'), // nunca o config.json de verdade
       FILA_FILE: '',
       CHAT_MONITOR_FILA: '',
       FILA_FAKE_CLAUDE: FALSO,

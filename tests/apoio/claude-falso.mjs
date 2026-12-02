@@ -18,6 +18,9 @@ if (process.env.FAKE_REGISTRO) {
   }) + '\n');
 }
 
+// FAKE_ESPERA_MS: demora antes de terminar (para testar parar no meio)
+if (Number(process.env.FAKE_ESPERA_MS) > 0) await new Promise((r) => setTimeout(r, Number(process.env.FAKE_ESPERA_MS)));
+
 const marca = pedido.match(/marcada com "((?:afazer|id):\w+)"/)?.[1];
 const arq = path.join(process.cwd(), 'tarefas', 'fila.md');
 if (marca && fs.existsSync(arq)) {

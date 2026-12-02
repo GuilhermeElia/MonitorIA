@@ -133,7 +133,9 @@ Fica na raiz do MonitorIA e **não vai para o git**. Modelo: `config.example.jso
   "projeto": "~/MeuProjeto",
   "tarefaAgendada": "MeuProjeto - fila do Claude",
   "filaInicio": "05:20",
-  "filaIntervaloMinutos": 60
+  "filaIntervaloMinutos": 60,
+  "filaLimite5h": 80,
+  "filaLimiteSemana": 90
 }
 ```
 
@@ -143,10 +145,12 @@ Fica na raiz do MonitorIA e **não vai para o git**. Modelo: `config.example.jso
 | `tarefaAgendada` | não | Nome da tarefa no Agendador do Windows. Padrão: `<nome da pasta do projeto> - fila do Claude`. |
 | `filaInicio` | não | Hora (`HH:mm`) da primeira execução do dia. Padrão: `"00:00"`. Use a hora em que o limite de 5 h costuma voltar para a fila começar assim que der. |
 | `filaIntervaloMinutos` | não | De quantos em quantos minutos a fila tenta de novo, de `5` a `1440` (`1440` = uma vez por dia). Padrão: `60`. A fila roda em `filaInicio`, `+N`, `+2N`… o dia todo, e a contagem recomeça em `filaInicio` todo dia. Tentativa com a fila vazia ou com as contas no limite não gasta uso. |
+| `filaLimite5h` | não | Uso de 5 h, em % (`1` a `100`), em que a fila para e o automático desliga. `0` ou ausente: não para. |
+| `filaLimiteSemana` | não | O mesmo para o uso da semana. Com mais de uma conta, cada uma sai da fila ao chegar no limite, e o automático só desliga quando todas chegarem. Para voltar, ligue o automático na aba **Fila**. |
 
 - O arquivo pode ser salvo pelo Bloco de Notas (com BOM): é lido normalmente.
 - O servidor e o widget leem o `config.json` **ao abrir**. Mudou? Feche o widget (botão direito → **Sair**, ou pelo ícone da bandeja) e abra de novo.
-- O horário da fila também muda pela engrenagem do widget (**Fila automática**), que grava o `config.json` e recria a tarefa sozinha.
+- O horário da fila também muda pela engrenagem do widget (**Fila automática**), que grava o `config.json` e recria a tarefa sozinha. Os limites de uso também mudam lá e valem na hora, sem reabrir o widget.
 - Mudou o projeto, o nome da tarefa ou o horário à mão? Rode `fila\instalar-agendamento.ps1` de novo (a tarefa é recriada e continua ligada ou desligada como estava). Para tirar a tarefa antiga, use `-Remover` **antes** de trocar o nome.
 - JSON inválido: o servidor escreve o erro no console e segue sem fila.
 
@@ -214,6 +218,7 @@ Engrenagem no cabeçalho (ou botão direito no widget / na bandeja → **Configu
 | | Uso do plano (barras de 5 h e semana) / Agente trabalhando agora | ligados |
 | | Animações (bolinhas pulsando) | ligado |
 | Fila automática (aparece com afazeres e fila ligados) | Começa às (HH:mm) e Repete a cada (5 min a 1x por dia), com a próxima execução; "Começar daqui a 2 min" para testar. Grava `filaInicio`/`filaIntervaloMinutos` no `config.json` e recria a tarefa agendada | 00:00, a cada 1 h |
+| | Parar com uso de 5 h / da semana em: não parar, 50% a 95% | não parar |
 | Avisos | Quando um chat terminar / precisar de você | ligados |
 | | Tocar som / Usar o balão do Windows em vez do claudezinho | desligados |
 | Janela | Sempre por cima | ligado |

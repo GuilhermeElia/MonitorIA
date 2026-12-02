@@ -1448,6 +1448,37 @@ function Get-FilaAuto([switch]$Force) {
   $script:bg.auto = $info
   return $info
 }
+# limite de uso da fila (config.json: filaLimite5h, filaLimiteSemana); o servidor manda em fila.limiteUso
+function Get-FilaLimiteUso {
+  if ($script:data -and $script:data.fila -and $script:data.fila.limiteUso) { return $script:data.fila.limiteUso }
+  return $null
+}
+# motivo no idioma do widget (o config.mjs escreve em portugues); texto em outro formato aparece como veio
+function Format-FilaMotivo([string]$motivo) {
+  $m = [regex]::Match($motivo, '^uso (de 5 h|da semana) em (\d+)% \(limite (\d+)%\)$')
+  if (-not $m.Success) { return $motivo }
+  if ($m.Groups[1].Value -eq 'de 5 h') { return (T 'fila.motivo5h' $m.Groups[2].Value $m.Groups[3].Value) }
+  return (T 'fila.motivoSemana' $m.Groups[2].Value $m.Groups[3].Value)
+}
+# o rodar-fila.mjs anota em tarefas/.limite-uso.json por que desligou o automatico; ligar ou desligar a mao apaga o aviso
+function Clear-FilaParada {
+  if (-not $script:data -or -not $script:data.fila -or -not $script:data.fila.file) { return }
+  $p = Join-Path (Split-Path -Parent ([string]$script:data.fila.file)) '.limite-uso.json'
+  try { if (Test-Path -LiteralPath $p -PathType Leaf) { Remove-Item -LiteralPath $p -Force -ErrorAction Stop } }
+  catch { $null = $_ }   # arquivo em uso: o aviso antigo so fica mais um pouco
+}
+# avisa uma vez quando a fila para sozinha (a primeira leitura depois de abrir o widget nao avisa)
+$script:filaParadaVista = $null
+function Watch-FilaParada {
+  $lu = Get-FilaLimiteUso
+  if (-not $lu) { return }
+  $em = $(if ($lu.parada) { [string]$lu.parada.em } else { '' })
+  if ($null -ne $script:filaParadaVista -and $em -and $em -ne $script:filaParadaVista -and $script:cfg.afazeresFila) {
+    Show-Toast (T 'fila.parouLimite' (Format-FilaMotivo ([string]$lu.parada.motivo))) 'Warning' (T 'tab.fila')
+    Get-FilaAuto -Force | Out-Null   # mostra o desligado na hora (o loop de fundo so le a cada 30 s)
+  }
+  $script:filaParadaVista = $em
+}
 function Switch-FilaAuto {
   $a = Get-FilaAuto -Force
   if (-not $a.existe) { Show-Toast 'Nao achei a tarefa agendada da fila. Rode fila\instalar-agendamento.ps1 do MonitorIA.' 'Warning' 'Fila'; return }
@@ -1457,8 +1488,11 @@ function Switch-FilaAuto {
       Show-Toast 'Automatico desligado. A fila so roda quando voce clicar em rodar agora.' 'Info' 'Fila'
     } else {
       (Get-FilaTaskCom).Enabled = $true
-      Show-Toast 'Automatico ligado. A fila roda sozinha no horario agendado.' 'Info' 'Fila'
+      $lu = Get-FilaLimiteUso
+      if ($lu -and $lu.atingido) { Show-Toast (T 'fila.ligadoAcima' (Format-FilaMotivo ([string]$lu.motivo))) 'Warning' (T 'tab.fila') }
+      else { Show-Toast 'Automatico ligado. A fila roda sozinha no horario agendado.' 'Info' 'Fila' }
     }
+    Clear-FilaParada
   } catch { Show-Toast 'Nao consegui mudar o agendamento do Windows.' 'Warning' 'Fila' }
   Get-FilaAuto -Force | Out-Null
   Invoke-ListRefresh
@@ -1466,6 +1500,8 @@ function Switch-FilaAuto {
 
 # roda agora: pela tarefa agendada se ela estiver ligada; senao, chama o script direto (a trava dele evita rodar dobrado)
 function Start-Fila {
+  $lu = Get-FilaLimiteUso
+  if ($lu -and $lu.atingido) { Show-Toast (T 'fila.acimaLimite' (Format-FilaMotivo ([string]$lu.motivo))) 'Warning' (T 'tab.fila'); return }
   $a = Get-FilaAuto -Force
   try {
     if ($a.existe -and $a.ligado) {
@@ -1792,6 +1828,13 @@ function New-FilaBar($fila) {
   else { "Autom$($script:ATILDE)tico desligado $($script:DOT) s$($script:OACUTE) roda no play" }
   $at = New-Text $txt 11 $(if ($a.ligado) { $script:FG } else { $script:MUTED })
   $at.TextTrimming = 'CharacterEllipsis'
+  $lu = $fila.limiteUso
+  if ($a.existe -and -not $a.ligado -and $lu -and $lu.parada) {
+    # desligado sozinho: o motivo no lugar do "so roda no play"
+    $at.Text = T 'fila.desligadoLimite' (Format-FilaMotivo ([string]$lu.parada.motivo))
+    $at.Foreground = $script:C.yellow
+    $at.TextTrimming = 'None'; $at.TextWrapping = 'Wrap'
+  }
   if ($a.existe) {
     $at.ToolTip = $(if ($a.inicio) { "Come$([char]0x00E7)a $([char]0x00E0)s $($a.inicio) e repete $(Format-FilaCada $a.intervalo)." } else { "Repete $(Format-FilaCada $a.intervalo)." }) +
       "`nPara mudar: engrenagem > Fila autom$($script:ATILDE)tica."
@@ -2255,10 +2298,12 @@ $script:filaHorTimer.Add_Tick({
 
 # horario atual do config.json; sem arquivo, sem projeto ou com valor invalido, os padroes (e o motivo em .erro)
 function Get-FilaHorario {
-  $r = @{ projeto = $false; inicio = $script:FILA_INICIO_PADRAO; intervalo = $script:FILA_INTERVALO_PADRAO; erro = $null }
+  $r = @{ projeto = $false; inicio = $script:FILA_INICIO_PADRAO; intervalo = $script:FILA_INTERVALO_PADRAO; limite5h = 0; limiteSemana = 0; erro = $null }
   try {
     $fc = Read-FilaConfig (Join-Path $here 'config.json')
     $r.projeto = [bool]$fc.projeto
+    $r.limite5h = Get-FilaLimite $fc 'filaLimite5h'
+    $r.limiteSemana = Get-FilaLimite $fc 'filaLimiteSemana'
     $ag = Get-FilaAgenda $fc
     $r.inicio = $ag.inicio; $r.intervalo = $ag.intervaloMinutos
   } catch { $r.erro = $_.Exception.Message }
@@ -2279,6 +2324,23 @@ function Get-FilaIntervaloOps([int]$atual) {
   $ops = @()
   foreach ($m in $lista) { $ops += , @($m, (Format-FilaIntervaloCurto $m)) }
   return , $ops
+}
+
+# opcoes do limite de uso; um valor fora da lista (escrito no config.json) entra nela para aparecer marcado
+function Get-FilaLimiteOps([int]$atual) {
+  $lista = @(0, 50, 60, 70, 75, 80, 85, 90, 95)
+  if ($lista -notcontains $atual) { $lista = @($lista + $atual | Sort-Object) }
+  $ops = @()
+  foreach ($n in $lista) { $ops += , @($n, $(if ($n -eq 0) { T 'config.filaNaoParar' } else { "$n%" })) }
+  return , $ops
+}
+# so grava o config.json: o rodar-fila.mjs e o servidor releem o limite sozinhos (nao mexe no Agendador)
+function Set-FilaLimite([string]$campo, [int]$valor) {
+  if ($script:filaHor.proc) { Show-Toast (T 'config.filaOcupado') 'Info' (T 'config.titulo'); return }   # o instalador tambem grava o config.json
+  try { Set-FilaLimiteConfig (Join-Path $here 'config.json') $campo $valor }
+  catch { Show-Toast (T 'config.filaLimiteErro' $_.Exception.Message) 'Warning' (T 'config.titulo') }
+  $script:bg.wake = $true
+  Update-WholeWidget
 }
 
 function Start-FilaHorario([string]$inicio, [int]$intervalo) {
@@ -2386,6 +2448,12 @@ function Build-CfgFila($L) {
   $s = New-Text $st 11 $script:MUTED
   $s.TextWrapping = 'Wrap'; $s.Margin = New-Object System.Windows.Thickness(8, 2, 8, 0)
   $L.Add($s) | Out-Null
+  # limite de uso: para a fila e desliga o automatico
+  $L.Add((New-CfgChoice (T 'config.filaLimite5h') 'filaLimite5h' (Get-FilaLimiteOps $hor.limite5h) { param($v) Set-FilaLimite 'filaLimite5h' ([int]$v) } $hor.limite5h)) | Out-Null
+  $L.Add((New-CfgChoice (T 'config.filaLimiteSemana') 'filaLimiteSemana' (Get-FilaLimiteOps $hor.limiteSemana) { param($v) Set-FilaLimite 'filaLimiteSemana' ([int]$v) } $hor.limiteSemana)) | Out-Null
+  $ld = New-Text (T 'config.filaLimiteDica') 11 $script:MUTED
+  $ld.TextWrapping = 'Wrap'; $ld.Margin = New-Object System.Windows.Thickness(8, 1, 8, 4)
+  $L.Add($ld) | Out-Null
   $tl = New-CfgLink (T 'config.filaTestar') { Start-FilaHorario ((Get-Date).AddMinutes(2).ToString('HH:mm')) (Get-FilaHorario).intervalo }
   $tl.HorizontalAlignment = 'Left'; $tl.Margin = New-Object System.Windows.Thickness(0, 2, 0, 0)
   $L.Add($tl) | Out-Null
@@ -2688,6 +2756,7 @@ function Use-LiveData($data) {
   foreach ($it in @($data.items)) { $script:prev[$it.id] = $it.color }
   $script:first = $false
   $script:data = $data
+  Watch-FilaParada
   Render
   Update-Tips $data
 }

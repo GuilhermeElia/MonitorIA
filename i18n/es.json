@@ -151,5 +151,16 @@
   "config.filaSalvo": "Horario de la cola guardado. Próxima ejecución: {0}.",
   "config.filaErro": "No pude guardar el horario de la cola: {0}",
   "config.filaInvalido": "Horario inválido. Usa HH:mm, por ejemplo 05:20.",
-  "config.filaOcupado": "Todavía guardando el horario anterior. Espera unos segundos."
+  "config.filaOcupado": "Todavía guardando el horario anterior. Espera unos segundos.",
+  "config.filaLimite5h": "Parar con uso de 5 h en",
+  "config.filaLimiteSemana": "Parar con uso semanal en",
+  "config.filaNaoParar": "No parar",
+  "config.filaLimiteDica": "Al llegar a ese %, la cola para y el automático se apaga. Con más de una cuenta, solo cuando todas lleguen.",
+  "fila.parouLimite": "La cola paró: {0}. El automático se apagó.",
+  "fila.desligadoLimite": "Apagado por el límite: {0}.",
+  "fila.acimaLimite": "La cola no va a correr: {0}. Sube el límite en la configuración o espera a que baje el uso.",
+  "config.filaLimiteErro": "No pude guardar el límite: {0}",
+  "fila.ligadoAcima": "Atención: {0}. La cola volverá a parar en el próximo horario.",
+  "fila.motivo5h": "uso de 5 h en {0}% (límite {1}%)",
+  "fila.motivoSemana": "uso semanal en {0}% (límite {1}%)"
 }

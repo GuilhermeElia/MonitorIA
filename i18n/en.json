@@ -151,5 +151,16 @@
   "config.filaSalvo": "Queue schedule saved. Next run: {0}.",
   "config.filaErro": "Couldn't save the queue schedule: {0}",
   "config.filaInvalido": "Invalid time. Use HH:mm, for example 05:20.",
-  "config.filaOcupado": "Still saving the previous schedule. Wait a few seconds."
+  "config.filaOcupado": "Still saving the previous schedule. Wait a few seconds.",
+  "config.filaLimite5h": "Stop at 5 h usage of",
+  "config.filaLimiteSemana": "Stop at weekly usage of",
+  "config.filaNaoParar": "Don't stop",
+  "config.filaLimiteDica": "At this %, the queue stops and the automatic run turns off. With more than one account, only when all of them reach it.",
+  "fila.parouLimite": "The queue stopped: {0}. The automatic run was turned off.",
+  "fila.desligadoLimite": "Turned off by the limit: {0}.",
+  "fila.acimaLimite": "The queue won't run: {0}. Raise the limit in settings or wait for usage to drop.",
+  "config.filaLimiteErro": "Couldn't save the limit: {0}",
+  "fila.ligadoAcima": "Warning: {0}. The queue will stop again at the next run.",
+  "fila.motivo5h": "5 h usage at {0}% (limit {1}%)",
+  "fila.motivoSemana": "weekly usage at {0}% (limit {1}%)"
 }

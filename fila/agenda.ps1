@@ -5,6 +5,9 @@
 # Usado pelo instalar-agendamento.ps1 e pelo widget.ps1; testado em tests/agenda-fila.test.mjs.
 # Arquivo so com ASCII (o PowerShell 5.1 le .ps1 sem BOM como ANSI).
 
+# Limite de uso (a fila para e o automatico desliga; quem confere e o rodar-fila.mjs):
+#   "filaLimite5h": 80, "filaLimiteSemana": 90   em %, inteiro de 1 a 100; 0 ou ausente = nao para.
+
 $script:FILA_INICIO_PADRAO = '00:00'
 $script:FILA_INTERVALO_PADRAO = 60
 $script:FILA_INTERVALO_MIN = 5
@@ -68,15 +71,26 @@ function Read-FilaConfig([string]$arquivo) {
   return $obj
 }
 
-# Grava filaInicio e filaIntervaloMinutos no config.json, mantendo os outros campos.
-# Valida antes (nada e gravado se for invalido), guarda copia em config.json.bak e grava atomico (temporario + troca).
-# Devolve a agenda gravada (@{ inicio; intervaloMinutos }).
-function Set-FilaAgendaConfig([string]$arquivo, [string]$inicio, [int]$intervaloMinutos) {
+# Limite de uso da fila em % (0 = nao para). Valor invalido conta como 0, igual ao config.mjs.
+function Get-FilaLimite($cfg, [string]$campo) {
+  if ($null -eq $cfg) { return 0 }
+  $v = $cfg.$campo
+  if (-not ($v -is [int] -or $v -is [long] -or $v -is [double] -or $v -is [decimal])) { return 0 }
+  if ([double]$v -ne [Math]::Floor([double]$v) -or [double]$v -lt 1 -or [double]$v -gt 100) { return 0 }
+  return [int]$v
+}
+
+# Grava um limite de uso no config.json, mantendo os outros campos. 0 = nao para.
+function Set-FilaLimiteConfig([string]$arquivo, [string]$campo, [int]$valor) {
+  if (@('filaLimite5h', 'filaLimiteSemana') -cnotcontains $campo) { throw "Campo de limite desconhecido: '$campo'." }
+  if ($valor -lt 0 -or $valor -gt 100) { throw "$campo invalido: '$valor'. Use de 1 a 100 (0 = nao parar)." }
   $obj = Read-FilaConfig $arquivo
-  $obj | Add-Member -NotePropertyName filaInicio -NotePropertyValue $inicio -Force
-  $obj | Add-Member -NotePropertyName filaIntervaloMinutos -NotePropertyValue $intervaloMinutos -Force
-  $agenda = Get-FilaAgenda $obj
-  $obj.filaInicio = $agenda.inicio
+  $obj | Add-Member -NotePropertyName $campo -NotePropertyValue $valor -Force
+  Write-FilaConfig $arquivo $obj
+}
+
+# Grava o config.json: copia em config.json.bak e troca atomica (temporario + Replace).
+function Write-FilaConfig([string]$arquivo, $obj) {
   $json = $obj | ConvertTo-Json -Depth 8
   $utf8 = New-Object Text.UTF8Encoding($false)
   $tmp = "$arquivo.$PID.tmp"
@@ -87,6 +101,18 @@ function Set-FilaAgendaConfig([string]$arquivo, [string]$inicio, [int]$intervalo
     Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
     throw "Nao consegui gravar $($arquivo): $($_.Exception.Message)"
   }
+}
+
+# Grava filaInicio e filaIntervaloMinutos no config.json, mantendo os outros campos.
+# Valida antes (nada e gravado se for invalido), guarda copia em config.json.bak e grava atomico (temporario + troca).
+# Devolve a agenda gravada (@{ inicio; intervaloMinutos }).
+function Set-FilaAgendaConfig([string]$arquivo, [string]$inicio, [int]$intervaloMinutos) {
+  $obj = Read-FilaConfig $arquivo
+  $obj | Add-Member -NotePropertyName filaInicio -NotePropertyValue $inicio -Force
+  $obj | Add-Member -NotePropertyName filaIntervaloMinutos -NotePropertyValue $intervaloMinutos -Force
+  $agenda = Get-FilaAgenda $obj
+  $obj.filaInicio = $agenda.inicio
+  Write-FilaConfig $arquivo $obj
   return $agenda
 }
 

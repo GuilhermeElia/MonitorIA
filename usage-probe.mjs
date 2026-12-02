@@ -4,11 +4,11 @@
 import { spawn } from 'node:child_process';
 
 // configDir: pasta de configuração da conta (CLAUDE_CONFIG_DIR). null = conta padrão (~/.claude, sem a variável).
-export function probeUsage({ timeoutMs = 25_000, configDir = null } = {}) {
+export function probeUsage({ timeoutMs = 25_000, configDir = null, exe = 'claude' } = {}) {
   return new Promise((resolve, reject) => {
     const env = { ...process.env, CLAUDE_CODE_ENTRYPOINT: 'chat-monitor' };
     if (configDir) env.CLAUDE_CONFIG_DIR = configDir; else delete env.CLAUDE_CONFIG_DIR;
-    const child = spawn('claude', ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence'], {
+    const child = spawn(exe, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence'], {
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
       env,

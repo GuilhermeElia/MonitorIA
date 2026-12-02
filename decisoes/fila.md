@@ -11,7 +11,7 @@
   - `agenda.ps1`: valida o horário e calcula a próxima execução (usado pelo instalador e pelo widget);
   - `acompanhar-fila.mjs`: acompanhamento ao vivo;
   - `prompt-fila.md`: instruções genéricas.
-- **Dados** no projeto: `tarefas/fila.md`, `tarefas/relatorios/`, `tarefas/logs/`, `tarefas/.rodando.lock`, `tarefas/.execucao.json`.
+- **Dados** no projeto: `tarefas/fila.md`, `tarefas/relatorios/`, `tarefas/logs/`, `tarefas/.rodando.lock`, `tarefas/.execucao.json`, `tarefas/.limite-uso.json`.
 - **Qual projeto:** `projeto` do `config.json` do MonitorIA. Sem ele, a pasta atual (a pasta de trabalho da tarefa agendada).
 - **Instruções:** vão ao Claude pelo `--append-system-prompt`, relidas a cada tarefa. Se existir `<projeto>/tarefas/prompt-fila.md`, valem as do projeto; senão, as genéricas. Pelo prompt de sistema, o Claude não precisa ler um arquivo fora do projeto, o que no `-p` poderia ser negado.
 - A primeira mensagem de cada sessão da fila começa com "Modo automático da fila de tarefas"; é por ela que o acompanhamento acha as sessões.
@@ -81,6 +81,18 @@
 - Antes de começar, a fila consulta o monitor (`/api/live`): conta com 5 h ou semana em 100% fica de fora. Sem monitor ligado, descobre o limite rodando.
 - Na primeira tarefa de cada conta, a pasta do projeto é marcada como confiável no `.claude.json` daquela conta (`hasTrustDialogAccepted`). Sem isso, o `claude -p` ignora o `permissions.allow` do projeto.
 
+## Limite de uso escolhido (2026-12-02)
+
+- A fila para e o automático desliga quando o uso chega na % escolhida. São dois limites no `config.json`: `filaLimite5h` e `filaLimiteSemana` (inteiro de 1 a 100; 0 ou ausente = não para, que é o padrão). Valor inválido não vale e vai para o log.
+- **Muda pela engrenagem**, seção "Fila automática": "Parar com uso de 5 h em" e "Parar com uso da semana em" (não parar, 50, 60, 70, 75, 80, 85, 90, 95%). Vale sem reiniciar: a fila e o servidor releem o limite.
+- **Por conta:** a conta que chega em qualquer um dos dois limites sai da fila. A tarefa que roda nela é parada, fica em "Em andamento" e continua de onde parou na próxima conta livre.
+- **Todas as contas da fila no limite:** a fila para e a tarefa agendada é desligada. **Não religa sozinha** quando o uso baixa: só pelo widget.
+- Conta que só bateu os 100% do plano não conta como limite escolhido. Com uma assim e outra no limite escolhido, a fila não roda, mas o automático continua ligado.
+- **Rodar agora (▶)** respeita o limite: acima dele, só avisa.
+- **De onde vem o uso:** do monitor, conferido a cada 1 min. Monitor desligado ou com dado de mais de 10 min: a fila pergunta direto à CLI (não gasta uso). Sem nenhuma leitura, a fila roda normal, porque só para com uso confirmado.
+- O monitor atualiza o uso a cada 2 min, então o uso pode passar um pouco do limite antes de a fila parar.
+- O motivo e a hora ficam em `tarefas/.limite-uso.json`. O widget avisa quando acontece e mostra o motivo na aba Fila; ligar ou desligar o automático à mão apaga.
+
 ## Pausar e cancelar (2026-11-30)
 
 - O monitor só põe a marca (`pausada` ou `cancelar`) na linha. O script confere a fila a cada 2 s e, se a tarefa marcada estiver rodando nele, encerra o processo do Claude com todos os filhos (`taskkill /T /F`).
@@ -114,4 +126,5 @@
 
 ## Testes (2026-11-30)
 
+- Com `FILA_FAKE_CLAUDE`, a fila nunca chama o Agendador nem a CLI; `MONITORIA_CONFIG` troca o `config.json`.
 - `FILA_FAKE_CLAUDE` troca o Claude por um script Node simulado (`tests/apoio/claude-falso.mjs`), sem gastar uso. `MONITORIA_PROJETO` / `FILA_FILE` apontam para uma fila de teste.
