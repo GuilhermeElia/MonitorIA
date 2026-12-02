@@ -183,7 +183,7 @@ No botão direito de cada sigla: **Renomear**, **Entrar / abrir o Claude desta c
 | `cor` | cor da sigla |
 | `fila` | `false` deixa a conta fora da fila automática (padrão: entra) |
 
-Sem `perfis.json`, o monitor mostra só `~/.claude` e a fila usa a conta do ambiente.
+Sem `perfis.json`, o monitor mostra uma conta só ("Conta 1", em `~/.claude`) e a fila usa a conta do ambiente. O arquivo é criado sozinho quando você cria ou renomeia uma conta.
 
 **Usar duas contas ao mesmo tempo no VS Code:** abra cada janela com um perfil do VS Code cuja variável `CLAUDE_CONFIG_DIR` aponte para a pasta da conta (por exemplo, um atalho `code --profile "Claude conta 2" <pasta>` com a variável definida no perfil). O monitor enxerga as duas.
 
