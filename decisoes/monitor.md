@@ -21,6 +21,20 @@
 - Pendência sem aviso por mais de 6 h é ignorada.
 - O widget sobe o servidor sozinho e tenta de novo a cada 15 s se ele cair.
 
+## Porta por usuário (2026-12-21)
+
+- A 4317 é global na máquina: com dois usuários do Windows, o segundo servidor saía em silêncio e o widget dele lia o servidor do primeiro (dados de outra pessoa, sem atualizar).
+- Sem `--port`/`CHAT_MONITOR_PORT`, o servidor tenta a porta gravada e depois 4317..4336. Porta ocupada: `/api/quem` mostra de quem é; se for do mesmo usuário e pasta (id = hash de usuário + pasta), sai sem fazer nada; senão tenta a próxima. Com `--port` explícito não procura outra e não grava o arquivo.
+- A porta vai para `%LOCALAPPDATA%\claude-chat-monitor-porta.json` (`{ porta, id }`, gravação atômica). Widget (loop de fundo e tela), `afazer.mjs` e a fila (`porta.mjs`) leem dali; `CHAT_MONITOR_PORT` tem prioridade.
+- `/api/live` traz `srv` (o id). O widget descarta resposta com id diferente do arquivo e nunca lê uma porta sem arquivo (não arrisca ler o servidor de outro usuário).
+- Extensão do Chrome: `host_permissions` em `localhost:*`; procura nas 20 portas e fica com o primeiro servidor que responde (não consegue ler o arquivo).
+- `chat-monitor.cmd` não abre mais o navegador direto (a porta varia); o endereço sai no console.
+
+## Instalação conferível (2026-12-21)
+
+- `npm run verificar` (`verificar.mjs`, só lê): Node, PowerShell, `csc.exe`, exe, Claude Code, contas com login, projeto da fila e servidor no ar; sai com 1 se falta algo obrigatório.
+- `acharClaude()` (`config.mjs`): `CLAUDE_EXE`, `~/.local/bin/claude.exe`, `where claude` (inclusive o pacote do npm global) e `%APPDATA%\npm`. Usado pelo servidor e pela fila.
+
 ## Widget (2026-11-30)
 
 - **Stack:** PowerShell 5.1 + WPF. Migrar para C# (WPF no .NET) fica como opção futura, se o desempenho voltar a ser problema ou o widget crescer muito.
@@ -90,18 +104,35 @@
   - os chats ficam na pasta onde estavam; muda só a assinatura.
 - **Criar conta (+):**
   - pede o nome (padrão "Conta N");
-  - cria `~/.claude-contaN` com o `settings.json` da conta principal e liga a memória do projeto configurado por junção;
+  - cria `~/.claude-contaN` com o `settings.json` da conta principal e começa com memória própria (grupos de memória: ver "Grupos de memória" abaixo);
   - acrescenta a linha no `perfis.json` (sigla e cor automáticas);
   - abre um terminal com `CLAUDE_CONFIG_DIR` da conta rodando o `claude` para o login (atalho em `<pasta da conta>/abrir-claude.cmd`);
   - limite de 8 contas.
 - **Botão direito na sigla:** "Entrar / abrir o Claude desta conta (terminal)", "Renomear...", "Usar na fila automática" (grava `"fila": false` quando desligado) e "Tirar da lista..." (com confirmação; a conta principal não sai). Tirar não apaga a pasta: criar a conta de novo com o mesmo número reaproveita o login.
 - **Uso paralelo no VS Code:** cada janela usa um perfil do VS Code com `CLAUDE_CONFIG_DIR` apontando para a pasta da conta (`claudeCode.environmentVariables` e `terminal.integrated.env.windows`). O monitor não cria perfis do VS Code automaticamente.
-- **API:** `POST /api/perfis` (`op`: criar, entrar, renomear, fila, remover) e `POST /api/contas/trocar`.
+- **API:** `POST /api/perfis` (`op`: criar, entrar, renomear, fila, remover, memoria, grupo-criar, grupo-renomear, grupo-apagar, sincronizar-memoria) e `POST /api/contas/trocar`.
+- ~~**Memória única entre as contas (2026-12-21):** toda a memória (de **todos** os projetos, não só do configurado) é a mesma em todas as contas. Ela mora na principal (`~/.claude/projects/<projeto>/memory`) e cada conta extra tem uma junção para ela. O servidor sincroniza na subida, a cada 10 min e ao criar conta (`sincronizarMemorias`): memória que só uma conta tinha sobe para a principal; se as duas têm, os arquivos novos e as linhas novas do `MEMORY.md` vão para a principal (em conflito vale a principal) e a pasta original da conta fica como `memory.bak-<data>`. Motivo: o Guilherme pediu que a conta da Samara (conta 3) e as demais tenham a mesma memória da conta dele. *Substitui:* "liga a memória do projeto configurado" (só o DataPet).~~ **Substituída pelos grupos de memória (abaixo, 2026-12-21).**
+- ~~**Controle da memória única pelo monitor (2026-12-21):** o Guilherme pediu que o monitor controle a memória única.
+  - Cada conta extra pode sair dela: `"memoria": false` no `perfis.json` (ausente = ligada; a principal é a dona da memória e não sai).
+  - **Desligar:** cada junção da conta vira uma cópia própria da memória atual. A principal não é tocada e, daí em diante, uma não vê o que a outra grava.
+  - **Religar:** roda a sincronização normal: o que a conta aprendeu sozinha entra na principal (em conflito vale a principal) e a pasta dela fica como `memory.bak-<data>`.
+  - A sincronização automática (na subida e a cada 10 min) pula as contas desligadas.
+  - **Widget:** botão direito na sigla > "Memória compartilhada com a principal" (marcável; desligar pede confirmação). Na engrenagem, seção "MEMÓRIA" (com 2 contas ou mais): um botão por conta extra, a situação ("N projetos com memória · conferida às HH:mm", e o último erro, se houver) e o link "Sincronizar agora".
+  - **API:** `POST /api/perfis` com `op: "memoria"` (`perfil`, `on`) e `op: "sincronizar-memoria"`. O `/api/live` manda `memoria` em cada conta e a situação em `memoria: { em, projetos, mudancas, erro }`.~~ **Substituído pelos grupos de memória (abaixo).**
+- **Grupos de memória (2026-12-21):** o Guilherme não quis uma conta "principal" dona da memória; queria **PE e SA juntas numa memória compartilhada e SI separada**. Por isso a memória passou a ser organizada em grupos nomeados.
+  - Cada conta tem memória **própria** (padrão) ou entra num **grupo**; as contas do mesmo grupo leem e gravam a mesma memória, em todos os projetos. Não existe conta principal de memória.
+  - Grupos em `memorias.json` (fora do git, ao lado do `perfis.json`): `{ grupos: [{ id, nome }] }`. A conta entra com `"memoria": "<id do grupo>"` no `perfis.json` (ausente = própria).
+  - A memória do grupo mora em `~/.claude-memorias/<id do grupo>/<projeto>/`; em cada conta do grupo, `<conta>/projects/<projeto>/memory` é uma junção para lá.
+  - **Entrar num grupo:** o widget pede confirmação. A memória que a conta tinha vai para o grupo (projeto novo: a pasta inteira; projeto que o grupo já tem: junta os arquivos e as linhas novas do `MEMORY.md`, em conflito vale o do grupo, e a original fica como `memory.bak-<data e hora>`). A versão da conta que perde um conflito (mesmo arquivo, conteúdo diferente) é guardada em `~/.claude-memorias/<id do grupo>.conflitos/<data e hora>/<projeto>/`, nada se perde em silêncio. Junção antiga (de outro grupo ou do modelo da principal) tem o conteúdo juntado no grupo e é refeita.
+  - **Sair (própria) ou apagar o grupo:** cada junção vira uma cópia própria do conteúdo atual; a pasta do grupo fica guardada no disco.
+  - Sincronização na subida, a cada 10 min e pelo widget, uma por vez (fila interna), em duas passadas para o que uma conta trouxe chegar às outras.
+  - **API** (`POST /api/perfis`): `memoria` (`perfil`, `grupo`; vazio = própria), `grupo-criar` (`nome`, `perfil` opcional já entra), `grupo-renomear`, `grupo-apagar`, `sincronizar-memoria`. O `/api/live` traz `memoria: { em, erro, grupos: [{ id, nome, contas, projetos }] }` e `memoria` (id do grupo) em cada conta.
+  - **Widget:** botão direito na sigla > Memória (Própria, um item por grupo, Novo grupo...); engrenagem > MEMÓRIA (grupo de cada conta, renomear/apagar grupos, Novo grupo, Sincronizar agora).
+  - **Configuração do Guilherme:** grupo "PE e SA" (`g-mxxbi42z`) com Pessoal e Sam; Sisloc (SI) com memória própria (a que já estava em `~/.claude`).
 
 ## Segurança (2026-11-30)
 
 Ser local não basta: um site aberto no navegador consegue falar com `localhost`, e o texto que o Claude lê pode vir de fora (prompt injection).
-
 - **Host:** toda requisição passa pela checagem do cabeçalho `Host` (`hostPermitido`), contra DNS rebinding. Fora do modo rede, só nomes locais. No modo `--lan`, também o IP e o nome da máquina.
 - **Sem CORS.**
 - **Rotas que alteram dados** (`/api/todos`, `/api/perfis`, `/api/contas/trocar`) exigem chamada local, `Content-Type: application/json` e o cabeçalho `X-Chat-Monitor: 1`, também no modo rede.
@@ -114,3 +145,13 @@ Ser local não basta: um site aberto no navegador consegue falar com `localhost`
 - **Painel web:** todo texto dinâmico passa pelo `esc()`.
 - **Testes:** `tests/seguranca.test.mjs` (Host, modo rede, token, rotas de escrita, `/api/session`, links de relatório).
 - **Risco aceito:** quem consegue escrever na `fila.md` consegue mandar o Claude executar coisas. A fila roda com `acceptEdits` e as permissões do projeto, por definição.
+
+## Servidor dividido em módulos (2026-12-21)
+
+- O `server.mjs` tinha ~1.900 linhas e 10 assuntos misturados. Agora ele só liga as peças (HTTP + partida) e cada assunto mora em `servidor/<assunto>.mjs`: `base`, `perfis`, `custo`, `leitura`, `afazeres`, `fila`, `uso`, `contas`, `memoria`, `troca`, `vivo`.
+- Motivo: arquivo grande demais é difícil de ler e de mexer sem quebrar outra parte. Sem mudar comportamento: mesma API, mesmas rotas, mesmos testes.
+- `HERE` (pasta do monitor, onde ficam `perfis.json`, `afazeres.json`, `index.html`) continua sendo a raiz, definida em `servidor/base.mjs`. Quem copia o servidor para outra pasta (testes) precisa copiar `servidor/` junto.
+- A partida do uso do plano (`refreshPlans`) e o `listen` ficam no fim do `server.mjs`, para os módulos poderem se importar entre si sem depender da ordem de carga.
+- Próximo candidato: `widget.ps1` (~3.100 linhas), em arquivos carregados por dot-source (cuidado com `$script:` e com a regra de só ASCII).
+- Os 21 `catch { }` do `widget.ps1` ganharam um comentário dizendo por que ignorar o erro é seguro.
+- O arquivo de porta guarda só `{ porta, id }`: o `pid` saiu, porque o servidor duplicado (que só detecta o primeiro e sai) regravava o arquivo com um PID que morria logo depois.

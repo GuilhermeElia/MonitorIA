@@ -37,7 +37,7 @@ Monitor do desenvolvimento com IA: acompanha os chats do **Claude Code** no Wind
 | **Contas** | Várias assinaturas do Claude ao mesmo tempo (uma pasta `CLAUDE_CONFIG_DIR` por conta), com criação, login e troca pelo widget. |
 | **Afazeres** | Temas e planos anotados no widget ou pela linha de comando. Cada plano pode abrir num chat novo ou ir para a fila. |
 | **Fila automática** | `tarefas/fila.md` do seu projeto, executada pelo Agendador do Windows com `claude -p`: ordem, dependências, tarefas em paralelo, pausar/cancelar, troca de conta no limite e acompanhamento ao vivo. Nunca faz commit. |
-| **Painel web e extensão** | O mesmo monitor no navegador (`http://localhost:4317`), no celular (`--lan`) ou no painel lateral do Chrome. |
+| **Painel web e extensão** | O mesmo monitor no navegador (o endereço aparece no menu do widget; padrão `http://localhost:4317`), no celular (`--lan`) ou no painel lateral do Chrome. |
 
 ---
 
@@ -106,7 +106,7 @@ Só o exe, sem atalhos: `exe\build.ps1 -SemAtalhos`.
 
 ### 5. Abrir
 
-Menu Iniciar → **Monitor do Claude**. O widget sobe o servidor sozinho (`node server.mjs`, porta 4317) e tenta de novo a cada 15 s se ele cair.
+Menu Iniciar → **Monitor do Claude**. O widget sobe o servidor sozinho (`node server.mjs`) e tenta de novo a cada 15 s se ele cair.
 
 Para fixar na barra de tarefas: com o widget aberto, clique com o botão direito no ícone da barra → **Fixar na barra de tarefas**.
 
@@ -395,13 +395,13 @@ Terminal → Executar Tarefa… → **Acompanhar fila automática**.
 
 ## Painel web, celular e extensão do Chrome
 
-- **Navegador:** com o widget aberto (ou `npm start`), acesse `http://localhost:4317`.
-- **Celular na mesma rede:** `node server.mjs --lan`. O terminal mostra a URL com um token (`/?k=...`); sem o token, o acesso de fora é recusado. O Firewall do Windows pode pedir para liberar o Node na rede privada. Feche o widget antes, porque ele já usa a porta 4317, ou use outra com `--port 5000`.
-- **Outras opções do servidor:** `--port N` (padrão 4317 ou `CHAT_MONITOR_PORT`) e `--days N` (chats dos últimos N dias, padrão 3).
+- **Navegador:** com o widget aberto (ou `npm start`), use "Abrir o painel" no menu do widget (ou `http://localhost:4317`, se for a primeira porta livre).
+- **Celular na mesma rede:** `node server.mjs --lan`. O terminal mostra a URL com um token (`/?k=...`); sem o token, o acesso de fora é recusado. O Firewall do Windows pode pedir para liberar o Node na rede privada. Se o widget já está aberto, o servidor dele já está no ar: use `--port 5000` para subir outro.
+- **Outras opções do servidor:** `--port N` (sem ele, o servidor usa a primeira porta livre de 4317 a 4336, ver "Mais de um usuário no mesmo PC") e `--days N` (chats dos últimos N dias, padrão 3).
 - **Extensão do Chrome / Edge:**
   1. Abra `chrome://extensions` e ligue o **Modo do desenvolvedor**.
   2. **Carregar sem compactação** → escolha a pasta `extension` do MonitorIA.
-  3. O ícone mostra a contagem e avisa quando um chat termina; o painel lateral mostra a lista. Ela só conversa com `localhost:4317`, então o servidor precisa estar rodando.
+  3. O ícone mostra a contagem e avisa quando um chat termina; o painel lateral mostra a lista. Ela procura o servidor nas portas 4317 a 4336 de `localhost` (fica com o primeiro que responder), então o servidor precisa estar rodando.
   - Ícones: `npm run icones` regera os PNG da extensão e o `app.ico` a partir do desenho em `extension/gen-icons.mjs`.
 
 ---
@@ -415,10 +415,10 @@ Nenhuma é obrigatória. Para valerem na **tarefa agendada**, defina como variá
 | `CLAUDE_EXE` | `%USERPROFILE%\.local\bin\claude.exe` | executável do Claude usado pela fila e pela abertura de contas |
 | `MONITORIA_PROJETO` | `projeto` do `config.json` | pasta do projeto (tem prioridade sobre o arquivo) |
 | `FILA_FILE` / `CHAT_MONITOR_FILA` | `<projeto>\tarefas\fila.md` | outro arquivo de fila |
-| `CHAT_MONITOR_PORT` | `4317` | porta do servidor (o widget e a extensão usam 4317) |
+| `CHAT_MONITOR_PORT` | `4317` | porta fixa do servidor (sem ela, cada usuário usa a primeira livre de 4317 a 4336) |
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | conta padrão do servidor quando não há `perfis.json` |
 | `FILA_PERFIS` | `perfis.json` do MonitorIA | outro arquivo de contas para a fila |
-| `FILA_MONITOR_URL` | `http://127.0.0.1:4317/api/live` | onde a fila consulta o uso das contas |
+| `FILA_MONITOR_URL` | porta do usuário em `/api/live` | onde a fila consulta o uso das contas |
 | `FILA_CONTROLE_MS` | `2000` | de quanto em quanto a fila confere pausar/cancelar |
 | `FILA_FAKE_CLAUDE` | — | **só testes:** troca o Claude por um script Node simulado |
 
@@ -442,7 +442,11 @@ Faça backup do `perfis.json` e do `afazeres.json` se for formatar a máquina.
 ## Estrutura do repositório
 
 ```
-server.mjs              servidor: API + painel web; lê os históricos das contas
+server.mjs              servidor: só o HTTP e a partida (liga as peças abaixo)
+servidor/               o resto do servidor, um arquivo por assunto: base, perfis, custo, leitura (JSONL),
+                        afazeres, fila, uso (plano), contas, memoria (grupos), troca, vivo (chats abertos)
+porta.mjs               porta por usuário (arquivo + identidade do servidor)
+verificar.mjs           confere a instalação (npm run verificar)
 config.mjs              leitura do config.json (servidor e fila)
 config.example.json     modelo do config.json
 index.html              painel web
@@ -513,12 +517,19 @@ Feche o widget, desafixe da barra e apague a pasta. As pastas `~/.claude-contaN`
 
 ---
 
+## Mais de um usuário no mesmo PC
+
+A porta 4317 é única na máquina, então cada servidor escolhe a primeira livre entre **4317 e 4336** que não seja de outro usuário (`/api/quem` devolve um id por usuário e pasta). A porta escolhida fica em `%LOCALAPPDATA%\claude-chat-monitor-porta.json` (por usuário do Windows). Widget, `afazer.mjs` e a fila leem dela; o widget ainda confere o `srv` de cada resposta e ignora a de outro servidor. A extensão do Chrome não lê arquivos: procura nas 20 portas e fica com o primeiro servidor que responde.
+
+`npm run verificar` confere a instalação (Node, PowerShell, Claude Code, contas, projeto da fila e servidor) e diz o que falta.
+
 ## Solução de problemas
 
 | Sintoma | O que fazer |
 | --- | --- |
 | Widget não abre | Rode `powershell -NoProfile -ExecutionPolicy Bypass -STA -File widget.ps1` num terminal para ver o erro; veja `%LOCALAPPDATA%\claude-chat-widget.log`. |
-| Widget abre sem chats ("servidor desligado") | Confira `node --version`. Rode `node server.mjs` para ver o erro. Porta 4317 ocupada? `Get-NetTCPConnection -LocalPort 4317`. |
+| Widget abre sem chats ("servidor desligado") | Rode `npm run verificar` (diz o que falta). Confira `node --version` e rode `node server.mjs` para ver o erro. A porta fica em `%LOCALAPPDATA%\claude-chat-monitor-porta.json`. |
+| Os dados não atualizam (mais de um usuário no PC) | Reabra o widget: ele confere o id do servidor e sobe o seu, numa porta própria. Ver "Mais de um usuário no mesmo PC". |
 | Conta aparece "sem login" | Botão direito na sigla → **Entrar / abrir o Claude desta conta** e faça o login. |
 | Uso de 5 h / semana não aparece | `claude --version` precisa funcionar num terminal novo (o `claude` tem que estar no `PATH`). |
 | Aba Fila: "Fila não configurada" | Crie o `config.json` com `projeto` e reabra o widget. |

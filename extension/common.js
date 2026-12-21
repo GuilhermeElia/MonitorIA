@@ -1,10 +1,30 @@
 // Lógica compartilhada entre o service worker e a janelinha.
-export const SERVER = 'http://localhost:4317';
+// O servidor escolhe uma porta livre entre 4317 e 4336 (varios usuarios no mesmo PC). A extensao nao le arquivos:
+// testa a faixa e fica com a primeira que responder (a ultima que funcionou e tentada antes).
+const PORTA_PADRAO = 4317;
+const PORTAS = 20;
+export let SERVER = `http://localhost:${PORTA_PADRAO}`;
+
+async function responde(base) {
+  try {
+    const r = await fetch(`${base}/api/quem`, { cache: 'no-store', signal: AbortSignal.timeout(1200) });
+    return r.ok;
+  } catch { return false; } // porta sem servidor
+}
+
+async function achaServidor() {
+  if (await responde(SERVER)) return;
+  for (let i = 0; i < PORTAS; i++) {
+    const base = `http://localhost:${PORTA_PADRAO + i}`;
+    if (base !== SERVER && await responde(base)) { SERVER = base; return; }
+  }
+}
 
 const ATTENTION = new Set(['done', 'input', 'error']);
 const COLORS = { attention: '#c2410c', working: '#2563eb', off: '#6b6a66' };
 
 export async function fetchSessions() {
+  await achaServidor();
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 5000);
   try {

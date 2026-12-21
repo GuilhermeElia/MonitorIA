@@ -15,10 +15,11 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { portaDoMonitor } from './porta.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TODO_FILE = path.join(HERE, 'afazeres.json');
-const PORT = Number(process.env.CHAT_MONITOR_PORT || 4317);
+const PORT = portaDoMonitor();
 const BASE = `http://127.0.0.1:${PORT}`;
 
 const args = process.argv.slice(2);

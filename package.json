@@ -8,6 +8,7 @@
   "scripts": {
     "start": "node server.mjs",
     "test": "node --test \"tests/*.test.mjs\" tests/terminou-de-verdade.mjs",
+    "verificar": "node verificar.mjs",
     "fila": "node fila/rodar-fila.mjs",
     "fila:verificar": "node fila/rodar-fila.mjs --so-verificar",
     "fila:acompanhar": "node fila/acompanhar-fila.mjs",

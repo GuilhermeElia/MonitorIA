@@ -1,5 +1,4 @@
 @echo off
-rem Abre o painel de chats do Claude Code. Use "chat-monitor.cmd --lan" para acessar pelo celular.
+rem Sobe o servidor do monitor (o endereco aparece abaixo: a porta e escolhida por usuario). Use "chat-monitor.cmd --lan" para acessar pelo celular.
 cd /d "%~dp0"
-start "" http://localhost:4317/
 node server.mjs %*

@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 
 /** Pasta do MonitorIA (onde ficam este arquivo, o perfis.json e o afazeres.json). */
 export const RAIZ_MONITOR = path.dirname(fileURLToPath(import.meta.url));
@@ -95,4 +96,27 @@ export function arquivoDoPromptDaFila(projeto) {
     if (fs.existsSync(proprio)) return proprio;
   }
   return path.join(RAIZ_MONITOR, 'fila', 'prompt-fila.md');
+}
+
+/**
+ * Acha o executavel do Claude Code: CLAUDE_EXE, o instalador nativo (~/.local/bin), o que o `where` encontra no PATH
+ * e o pacote do npm global. Devolve o caminho ou null. `existe` e `onde` existem para os testes.
+ */
+export function acharClaude({ env = process.env, home = os.homedir(), existe = fs.existsSync, onde = ondeNoPath } = {}) {
+  const candidatos = [];
+  if (env.CLAUDE_EXE) candidatos.push(env.CLAUDE_EXE);
+  candidatos.push(path.join(home, '.local', 'bin', 'claude.exe'));
+  for (const c of onde('claude')) {
+    if (/\.exe$/i.test(c)) candidatos.push(c);
+    else candidatos.push(path.join(path.dirname(c), 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe')); // atalho .cmd do npm
+  }
+  if (env.APPDATA) candidatos.push(path.join(env.APPDATA, 'npm', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe'));
+  return candidatos.find((c) => existe(c)) ?? null;
+}
+
+function ondeNoPath(nome) {
+  try {
+    const r = spawnSync('where', [nome], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+    return r.status === 0 ? r.stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean) : [];
+  } catch { return []; } // sem `where`: so os caminhos conhecidos
 }

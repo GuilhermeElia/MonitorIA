@@ -14,7 +14,8 @@ const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /** Sobe uma cópia do servidor numa pasta temporária. Devolve a porta, o token (modo rede) e como parar. */
 async function subir({ lan = false, config = null } = {}) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'monitoria-seg-'));
-  for (const f of ['server.mjs', 'config.mjs', 'index.html']) fs.copyFileSync(path.join(RAIZ, f), path.join(base, f));
+  for (const f of ['server.mjs', 'config.mjs', 'porta.mjs', 'index.html']) fs.copyFileSync(path.join(RAIZ, f), path.join(base, f));
+  fs.cpSync(path.join(RAIZ, 'servidor'), path.join(base, 'servidor'), { recursive: true }); // modulos do servidor
   const conta = path.join(base, 'conta');
   fs.mkdirSync(path.join(conta, 'projects'), { recursive: true });
   fs.writeFileSync(path.join(base, 'perfis.json'), JSON.stringify({ perfis: [{ id: 't', nome: 'Teste', sigla: 'T', dir: conta }] }));

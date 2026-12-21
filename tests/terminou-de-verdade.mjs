@@ -12,6 +12,8 @@ const proj = path.join(claudeDir, 'projects', 'c--teste');
 fs.mkdirSync(proj, { recursive: true });
 fs.copyFileSync(SRC, path.join(base, 'server.mjs'));
 fs.copyFileSync(path.join(path.dirname(SRC), 'config.mjs'), path.join(base, 'config.mjs')); // o servidor importa ./config.mjs
+fs.copyFileSync(path.join(path.dirname(SRC), 'porta.mjs'), path.join(base, 'porta.mjs')); // idem
+fs.cpSync(path.join(path.dirname(SRC), 'servidor'), path.join(base, 'servidor'), { recursive: true }); // modulos do servidor
 fs.writeFileSync(path.join(base, 'perfis.json'), JSON.stringify({ perfis: [{ id: 't', nome: 'Teste', sigla: 'T', dir: claudeDir }] }));
 
 const t0 = Date.now() - 10 * 60_000; // 10 min atras: fora da janela "recente", status vem so do conteudo

@@ -44,8 +44,9 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { lerConfig, arquivoDoPromptDaFila, motivoDoLimite, toPlan, RAIZ_MONITOR } from '../config.mjs';
+import { lerConfig, arquivoDoPromptDaFila, motivoDoLimite, toPlan, RAIZ_MONITOR, acharClaude } from '../config.mjs';
 import { probeUsage } from '../usage-probe.mjs';
+import { portaDoMonitor } from '../porta.mjs';
 
 const CONFIG = lerConfig();
 const RAIZ = CONFIG.projeto ?? process.cwd();
@@ -54,7 +55,7 @@ const LOGS = path.join(path.dirname(FILA), 'logs');
 const TRAVA = path.join(path.dirname(FILA), '.rodando.lock');
 const EXECUCAO = path.join(path.dirname(FILA), '.execucao.json');
 const PARADA_USO = path.join(path.dirname(FILA), '.limite-uso.json');
-const CLAUDE = process.env.CLAUDE_EXE || path.join(os.homedir(), '.local', 'bin', 'claude.exe');
+const CLAUDE = acharClaude() || path.join(os.homedir(), '.local', 'bin', 'claude.exe');
 const PERFIS = process.env.FILA_PERFIS || path.join(RAIZ_MONITOR, 'perfis.json');
 
 export const MAX_SIMULTANEAS = 3;
@@ -202,7 +203,7 @@ export function noLimiteSegundoMonitor(live, agoraMs = Date.now()) {
 async function lerMonitor() {
   if (process.env.FILA_FAKE_CLAUDE && !process.env.FILA_MONITOR_URL) return null; // teste: não consulta o monitor real
   try {
-    const r = await fetch(process.env.FILA_MONITOR_URL || 'http://127.0.0.1:4317/api/live', { signal: AbortSignal.timeout(4000) });
+    const r = await fetch(process.env.FILA_MONITOR_URL || `http://127.0.0.1:${portaDoMonitor()}/api/live`, { signal: AbortSignal.timeout(4000) });
     return r.ok ? await r.json() : null;
   } catch { return null; } // monitor desligado: descobre o limite rodando
 }

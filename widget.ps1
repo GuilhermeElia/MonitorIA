@@ -4,7 +4,7 @@
 # Engrenagem no cabecalho (ou botao direito > Configuracoes): tema claro/escuro, tamanho, avisos, afazeres e fila etc.
 # Soltar encostado na borda esquerda/direita da tela: vira uma aba na borda (clique abre, clique fora recolhe, arraste para soltar).
 # Clique num chat: abre ele no VS Code. Botao direito no chat: abrir no navegador (claude.ai/code).
-param([int]$Port = 4317, [switch]$DemoOi, [switch]$AbrirConfig)
+param([int]$Port = 0, [switch]$DemoOi, [switch]$AbrirConfig)
 
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms, System.Drawing, Microsoft.VisualBasic
 # Animacoes a 15 quadros/s (padrao do WPF e 60). Janela transparente e redesenhada por software: so as
@@ -18,6 +18,22 @@ Add-Type -Namespace ChatWidget -Name Native -MemberDefinition @'
 
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 # 127.0.0.1 e nao localhost: o servidor so escuta em IPv4 e o "localhost" tenta o IPv6 antes (ate 2 s de espera)
+# Porta: cada usuario do Windows tem o seu servidor, e a porta que ele escolheu fica em %LOCALAPPDATA% (porta.mjs).
+# -Port explicito vale como esta. Sem arquivo ainda (servidor nao subiu), a 4317 so serve de ponto de partida.
+$script:portaArq = Join-Path $env:LOCALAPPDATA 'claude-chat-monitor-porta.json'
+$script:portaFixa = ($Port -gt 0)
+function Read-Porta {
+  try {
+    $j = [IO.File]::ReadAllText($script:portaArq) | ConvertFrom-Json
+    if ([int]$j.porta -ge 1024 -and [int]$j.porta -le 65535) { return $j }
+  } catch { $null = $_ }  # sem arquivo ou invalido: o servidor ainda nao gravou a porta
+  return $null
+}
+$script:portaId = $null
+if (-not $script:portaFixa) {
+  $pj = Read-Porta
+  if ($pj) { $Port = [int]$pj.porta; $script:portaId = [string]$pj.id } else { $Port = 4317 }
+}
 $script:api = "http://127.0.0.1:$Port/api/live"
 $script:dash = "http://localhost:$Port/"
 $script:stateFile = Join-Path $env:LOCALAPPDATA 'claude-chat-widget.json'
@@ -120,7 +136,7 @@ $script:tab = 'atuando'
 $script:collapsed = $false
 $script:data = $null
 $script:perfilSel = ''   # conta escolhida no seletor ('' = todas)
-$script:bg = [hashtable]::Synchronized(@{ ok = $null; json = $null; sig = ''; seq = 0; auto = $null; wake = $false; stop = $false })
+$script:bg = [hashtable]::Synchronized(@{ portaArq = $script:portaArq; portaFixa = $script:portaFixa; port = 0; id = $null; ok = $null; json = $null; sig = ''; seq = 0; auto = $null; wake = $false; stop = $false })
 $script:todoSig = $null; $script:filaSig = $null
 $script:dock = ''        # aba na borda: '' (solto) | 'left' | 'right'
 $script:dockTop = $null  # altura da aba na borda
@@ -253,7 +269,7 @@ function Get-Ago($since) {
 
 function Open-Url([string]$u) {
   if (-not $u) { return }
-  try { Start-Process $u } catch { }
+  try { Start-Process $u } catch { <# sem navegador padrao: nada a fazer #> }
 }
 # relatorio e fila.md: so abre arquivo .md que existe (o caminho vem da fila.md, escrita pelo Claude; Start-Process
 # num .exe/.bat/.lnk executaria o arquivo). O servidor ja filtra; isto e a segunda barreira.
@@ -569,15 +585,15 @@ function Send-Api([string]$url, $obj) {
     return @{ ok = $true; msg = [string]$r.msg }
   } catch {
     $body = $null
-    try { $body = $_.ErrorDetails.Message } catch { }
+    try { $body = $_.ErrorDetails.Message } catch { <# sem corpo de erro: cai na mensagem padrao #> }
     if (-not $body) {
       try {
         $resp = $_.Exception.Response
         if ($resp) { $sr = New-Object System.IO.StreamReader($resp.GetResponseStream(), [Text.Encoding]::UTF8); $body = $sr.ReadToEnd(); $sr.Close() }
-      } catch { }
+      } catch { <# sem corpo de erro: cai na mensagem padrao #> }
     }
     $msg = 'Nao consegui falar com o servidor do painel.'
-    try { if ($body) { $j = $body | ConvertFrom-Json; if ($j.error) { $msg = [string]$j.error } } } catch { }
+    try { if ($body) { $j = $body | ConvertFrom-Json; if ($j.error) { $msg = [string]$j.error } } } catch { <# corpo nao e JSON: fica a mensagem padrao #> }
     return @{ ok = $false; msg = $msg }
   }
 }
@@ -597,7 +613,7 @@ function Invoke-TrocarContas {
   $r = Send-Api $script:apiTrocar @{ perfil = [string]$b.id }
   if ($r.ok) { Show-Toast $r.msg 'Info' (T 'conta.trocadas') } else { Show-Toast $r.msg 'Warning' (T 'conta.trocarTitulo') }
   $script:lastFrameSig = ''
-  try { Update-Widget } catch { }
+  try { Update-Widget } catch { <# o proximo ciclo atualiza de novo #> }
 }
 
 $script:apiPerfis = "http://127.0.0.1:$Port/api/perfis"
@@ -608,7 +624,7 @@ function Invoke-PerfilOp($obj, [string]$titulo) {
   $r = Send-Api $script:apiPerfis $obj
   if ($r.ok) { Show-Toast $r.msg 'Info' $titulo } else { Show-Toast $r.msg 'Warning' $titulo }
   $script:lastFrameSig = ''
-  try { Update-Widget } catch { }
+  try { Update-Widget } catch { <# o proximo ciclo atualiza de novo #> }
   return $r
 }
 
@@ -644,6 +660,8 @@ function New-PerfilMenu($pf, [bool]$principal) {
     $mf.ToolTip = T 'conta.usarFilaTip'
     $cm.Items.Add($mf) | Out-Null
   }
+  # memoria: propria ou um grupo (contas do mesmo grupo compartilham a memoria de todos os projetos)
+  $cm.Items.Add((New-MemoriaMenu $pf)) | Out-Null
   if (-not $principal) {
     $cm.Items.Add((New-Object System.Windows.Controls.Separator)) | Out-Null
     $cm.Items.Add((New-MenuItem (T 'conta.tirar') $pf {
@@ -688,6 +706,8 @@ function Set-PerfilBar($profs) {
   foreach ($pf in $profs) {
     $tip = [string]$pf.nome + $(if ($pf.email) { " ($($pf.email))" } else { ' (' + (T 'conta.semLogin') + ')' })
     if ($script:cfg.afazeresFila -and $pf.fila -eq $false) { $tip += "`n" + (T 'conta.foraFila') }
+    $gm = Get-GrupoMemoria ([string]$pf.memoria)
+    if ($gm) { $tip += "`n" + (T 'conta.memoriaGrupoTip' ([string]$gm.nome)) }
     $tip += "`n" + $(if ($script:cfg.afazeresFila) { T 'conta.menuTipFila' } else { T 'conta.menuTip' })
     $chip = New-Chip ([string]$pf.id) ([string]$pf.sigla) (Get-HexBrush $pf.cor) $tip
     $chip.ContextMenu = New-PerfilMenu $pf ($i -eq 0)
@@ -895,7 +915,7 @@ function Open-DockPeek {
   $script:peek = $true
   $script:peekAt = Get-Date
   Update-DockLayout
-  try { $script:win.Activate() | Out-Null } catch { }
+  try { $script:win.Activate() | Out-Null } catch { <# janela pode estar fechando #> }
 }
 
 function Close-DockPeek {
@@ -916,7 +936,7 @@ function Switch-CollapsedOrDock {
 # soltou o widget: encostou na borda (sem outro monitor daquele lado) vira aba; arrastado para longe, solta
 function Invoke-WidgetDrag {
   $l0 = $script:win.Left; $t0 = $script:win.Top
-  try { $script:win.DragMove() } catch { }
+  try { $script:win.DragMove() } catch { <# DragMove falha se o botao ja foi solto #> }
   if ([Math]::Abs($script:win.Left - $l0) -lt 2 -and [Math]::Abs($script:win.Top - $t0) -lt 2) { return }
   $si = Get-ScreenInfo
   $side = ''
@@ -933,7 +953,7 @@ function Invoke-WidgetDrag {
 # arrastar a aba: na vertical continua na borda; para longe da borda solta o widget ali
 function Invoke-DockTabDrag {
   $l0 = $script:win.Left; $t0 = $script:win.Top
-  try { $script:win.DragMove() } catch { }
+  try { $script:win.DragMove() } catch { <# DragMove falha se o botao ja foi solto #> }
   $dx = $script:win.Left - $l0; $dy = $script:win.Top - $t0
   if ([Math]::Abs($dx) -lt 3 -and [Math]::Abs($dy) -lt 3) {
     $script:win.Left = $l0; $script:win.Top = $t0
@@ -1337,7 +1357,7 @@ function Show-Alert($it) {
   $body = if ($it.detail) { [string]$it.detail } else { [string]$it.project }
   if ($script:multiPerfil -and $it.profileName) { $body = "[$($it.profileName)] $body" }
   $icon = if ($it.color -eq 'yellow') { [System.Windows.Forms.ToolTipIcon]::Warning } else { [System.Windows.Forms.ToolTipIcon]::Info }
-  try { $script:tray.ShowBalloonTip(6000, $title, $body, $icon) } catch { }
+  try { $script:tray.ShowBalloonTip(6000, $title, $body, $icon) } catch { <# aviso na bandeja e opcional #> }
 }
 
 # ---- desenho ----
@@ -1349,6 +1369,19 @@ $script:serverStarted = $false
 
 # ---- afazeres (temas + planos) ----
 $script:todoApi = "http://127.0.0.1:$Port/api/todos"
+# servidor trocou de porta (reiniciou e a antiga estava ocupada): refaz todos os enderecos
+function Set-Portas([int]$nova, [string]$id) {
+  $script:Port = $nova; $script:portaId = $id
+  $script:api = "http://127.0.0.1:$nova/api/live"
+  $script:dash = "http://localhost:$nova/"
+  $script:apiTrocar = "http://127.0.0.1:$nova/api/contas/trocar"
+  $script:apiPerfis = "http://127.0.0.1:$nova/api/perfis"
+  $script:todoApi = "http://127.0.0.1:$nova/api/todos"
+}
+# resposta de outro servidor (outro usuario na mesma porta) nao serve: o /api/live traz o id do servidor
+function Test-Servidor($data) {
+  return ($data -and ((-not $script:portaId) -or ([string]$data.srv -eq $script:portaId)))
+}
 $script:GLYPH_CHECK = [string][char]0xE73E
 $script:GLYPH_PLAY = [string][char]0xE768
 $script:GLYPH_DOWN = [string][char]0xE70D
@@ -1359,7 +1392,7 @@ $script:focusTarget = $null
 $script:forceList = $false
 
 function Show-Toast([string]$msg, [string]$icon = 'Warning', [string]$title = 'Afazeres') {
-  try { $script:tray.ShowBalloonTip(4000, $title, $msg, [System.Windows.Forms.ToolTipIcon]::$icon) } catch { }
+  try { $script:tray.ShowBalloonTip(4000, $title, $msg, [System.Windows.Forms.ToolTipIcon]::$icon) } catch { <# aviso na bandeja e opcional #> }
 }
 
 # ---- fila automatica (tarefas/fila.md do projeto do config.json, rodada pelo Agendador do Windows no horario do config.json) ----
@@ -1524,7 +1557,7 @@ function Open-Fila {
 function Invoke-ListRefresh {
   $script:forceList = $true
   $script:lastListSig = ''
-  try { Update-Widget } catch { }
+  try { Update-Widget } catch { <# o proximo ciclo atualiza de novo #> }
 }
 
 function Send-Todo($op) {
@@ -1539,14 +1572,14 @@ function Send-Todo($op) {
     $msg = 'Nao consegui salvar. O servidor do painel esta ligado?'
     # mensagem do servidor: ErrorDetails costuma vir vazio no PowerShell 5.1, entao le o corpo da resposta
     $body = $null
-    try { $body = $_.ErrorDetails.Message } catch { }
+    try { $body = $_.ErrorDetails.Message } catch { <# sem corpo de erro: cai na mensagem padrao #> }
     if (-not $body) {
       try {
         $resp = $_.Exception.Response
         if ($resp) { $sr = New-Object System.IO.StreamReader($resp.GetResponseStream(), [Text.Encoding]::UTF8); $body = $sr.ReadToEnd(); $sr.Close() }
-      } catch { }
+      } catch { <# sem corpo de erro: cai na mensagem padrao #> }
     }
-    try { $er = $body | ConvertFrom-Json; if ($er.error) { $msg = [string]$er.error } } catch { }
+    try { $er = $body | ConvertFrom-Json; if ($er.error) { $msg = [string]$er.error } } catch { <# corpo nao e JSON: fica a mensagem padrao #> }
     Show-Toast $msg
   }
   Invoke-ListRefresh
@@ -2461,6 +2494,131 @@ function Build-CfgFila($L) {
   $L.Add($tl) | Out-Null
 }
 
+# ---- grupos de memoria ----
+# Cada conta tem memoria propria ou entra num grupo; as contas do mesmo grupo leem e gravam a mesma memoria,
+# em todos os projetos (o servidor liga por juncao). Os grupos vem em $script:data.memoria.grupos.
+function Get-GruposMemoria {
+  $m = $script:data.memoria
+  if (-not $m -or -not $m.grupos) { return @() }
+  return @($m.grupos)
+}
+
+function Get-GrupoMemoria([string]$gid) {
+  if (-not $gid) { return $null }
+  return @(Get-GruposMemoria | Where-Object { [string]$_.id -eq $gid })[0]
+}
+
+# submenu "Memoria" da sigla: Propria, um item por grupo (o atual marcado) e "Novo grupo..."
+function New-MemoriaMenu($pf) {
+  $mm = New-Object System.Windows.Controls.MenuItem
+  $mm.Header = T 'conta.memoria'
+  $mm.ToolTip = T 'conta.memoriaTip'
+  $atual = [string]$pf.memoria
+  $ops = @(, @('', (T 'conta.memoriaPropriaOp'))) + @(Get-GruposMemoria | ForEach-Object { , @([string]$_.id, [string]$_.nome) })
+  foreach ($o in $ops) {
+    $mi = New-MenuItem ([string]$o[1]) @{ id = [string]$pf.id; grupo = [string]$o[0] } {
+      Set-MemoriaConta $this.Tag.id $this.Tag.grupo
+    }
+    $mi.IsCheckable = $true
+    $mi.IsChecked = ([string]$o[0] -eq $atual)
+    $mm.Items.Add($mi) | Out-Null
+  }
+  $mm.Items.Add((New-Object System.Windows.Controls.Separator)) | Out-Null
+  $mm.Items.Add((New-MenuItem (T 'conta.memoriaNovoGrupo') $pf {
+        $p = $this.Tag
+        $nome = Read-NomeConta (T 'conta.memoriaNovoPergunta' ([string]$p.nome)) (T 'conta.memoriaTitulo') ''
+        if ($nome) { Invoke-PerfilOp @{ op = 'grupo-criar'; perfil = [string]$p.id; nome = $nome } (T 'conta.memoriaTitulo') | Out-Null }
+      })) | Out-Null
+  return $mm
+}
+
+# secao "Memoria" da engrenagem: o grupo de cada conta, os grupos (contas e projetos, renomear/apagar),
+# "Novo grupo" e "Sincronizar agora"
+function Build-CfgMemoria($L) {
+  $profs = @(Get-Profiles $script:data)
+  if ($profs.Count -lt 2 -or -not $profs[0].id) { return }
+  $L.Add((New-CfgSection (T 'config.memoria'))) | Out-Null
+  $d = New-Text (T 'config.memoriaDica') 11 $script:MUTED
+  $d.TextWrapping = 'Wrap'; $d.Margin = New-Object System.Windows.Thickness(8, 2, 8, 2)
+  $L.Add($d) | Out-Null
+  $grupos = @(Get-GruposMemoria)
+  $ops = @(, @('', (T 'conta.memoriaPropriaOp'))) + @($grupos | ForEach-Object { , @([string]$_.id, [string]$_.nome) })
+  foreach ($pf in $profs) {
+    $pick = [scriptblock]::Create("param(`$v) Set-MemoriaConta '" + ([string]$pf.id -replace "'", "''") + "' ([string]`$v)")
+    $L.Add((New-CfgChoice ([string]$pf.nome) '' $ops $pick ([string]$pf.memoria))) | Out-Null
+  }
+  foreach ($g in $grupos) {
+    $quem = @($profs | Where-Object { @($g.contas) -contains [string]$_.id } | ForEach-Object { [string]$_.nome })
+    $txt = T 'config.memoriaGrupo' ([string]$g.nome) $(if ($quem.Count) { $quem -join ', ' } else { T 'config.memoriaNinguem' }) ([int]$g.projetos)
+    $row = New-Object System.Windows.Controls.Grid
+    $row.Margin = New-Object System.Windows.Thickness(0, 4, 0, 0)
+    $row.ColumnDefinitions.Add((New-Col 1 'Star')); $row.ColumnDefinitions.Add((New-Col 1 'Auto')); $row.ColumnDefinitions.Add((New-Col 1 'Auto'))
+    $t = New-Text $txt 11.5 $script:FG
+    $t.TextWrapping = 'Wrap'; $t.Margin = New-Object System.Windows.Thickness(8, 3, 4, 0)
+    [System.Windows.Controls.Grid]::SetColumn($t, 0); $row.Children.Add($t) | Out-Null
+    $gid = [string]$g.id -replace "'", "''"
+    $rn = New-CfgLink (T 'config.memoriaRenomear') ([scriptblock]::Create("Rename-GrupoMemoria '$gid'"))
+    [System.Windows.Controls.Grid]::SetColumn($rn, 1); $row.Children.Add($rn) | Out-Null
+    $ap = New-CfgLink (T 'config.memoriaApagar') ([scriptblock]::Create("Remove-GrupoMemoria '$gid'"))
+    [System.Windows.Controls.Grid]::SetColumn($ap, 2); $row.Children.Add($ap) | Out-Null
+    $L.Add($row) | Out-Null
+  }
+  $m = $script:data.memoria
+  $st = $(if ($m -and $m.em) { T 'config.memoriaStatus' (([datetime]$m.em).ToLocalTime().ToString('HH:mm')) } else { T 'config.memoriaNunca' })
+  if ($m -and $m.erro) { $st += "`n" + (T 'config.memoriaErro' ([string]$m.erro)) }
+  $s = New-Text $st 11 $script:MUTED
+  $s.TextWrapping = 'Wrap'; $s.Margin = New-Object System.Windows.Thickness(8, 4, 8, 0)
+  $L.Add($s) | Out-Null
+  $links = New-Object System.Windows.Controls.StackPanel; $links.Orientation = 'Horizontal'
+  $links.Margin = New-Object System.Windows.Thickness(0, 2, 0, 0)
+  $links.Children.Add((New-CfgLink (T 'config.memoriaNovo') {
+        $nome = Read-NomeConta (T 'config.memoriaNovoPergunta') (T 'conta.memoriaTitulo') ''
+        if ($nome) { Invoke-PerfilOp @{ op = 'grupo-criar'; nome = $nome } (T 'conta.memoriaTitulo') | Out-Null }
+        Update-WholeWidget
+      })) | Out-Null
+  $links.Children.Add((New-CfgLink (T 'config.memoriaSincronizar') {
+        Invoke-PerfilOp @{ op = 'sincronizar-memoria' } (T 'conta.memoriaTitulo') | Out-Null
+        Update-WholeWidget
+      })) | Out-Null
+  $L.Add($links) | Out-Null
+}
+
+# poe a conta num grupo ('' = propria); sair de um grupo para a propria pede confirmacao
+function Set-MemoriaConta([string]$id, [string]$grupo) {
+  $pf = @(Get-Profiles $script:data | Where-Object { [string]$_.id -eq $id })[0]
+  $atual = $(if ($pf) { [string]$pf.memoria } else { '' })
+  if ($grupo -eq $atual) { return }
+  if (-not $grupo) {
+    $g = Get-GrupoMemoria $atual
+    $txt = T 'conta.memoriaSairPergunta' $(if ($pf) { [string]$pf.nome } else { $id }) $(if ($g) { [string]$g.nome } else { $atual })
+    if ([System.Windows.MessageBox]::Show($script:win, $txt, (T 'conta.memoriaTitulo'), 'YesNo', 'Question') -ne 'Yes') { Update-WholeWidget; return }
+  }
+  if ($grupo) {
+    $g = Get-GrupoMemoria $grupo
+    $txt = T 'conta.memoriaEntrarPergunta' $(if ($pf) { [string]$pf.nome } else { $id }) $(if ($g) { [string]$g.nome } else { $grupo })
+    if ([System.Windows.MessageBox]::Show($script:win, $txt, (T 'conta.memoriaTitulo'), 'YesNo', 'Question') -ne 'Yes') { Update-WholeWidget; return }
+  }
+  Invoke-PerfilOp @{ op = 'memoria'; perfil = $id; grupo = $grupo } (T 'conta.memoriaTitulo') | Out-Null
+  Update-WholeWidget
+}
+
+function Rename-GrupoMemoria([string]$gid) {
+  $g = Get-GrupoMemoria $gid
+  if (-not $g) { return }
+  $nome = Read-NomeConta (T 'config.memoriaRenomearPergunta' ([string]$g.nome)) (T 'conta.memoriaTitulo') ([string]$g.nome)
+  if ($nome -and $nome -ne [string]$g.nome) { Invoke-PerfilOp @{ op = 'grupo-renomear'; grupo = $gid; nome = $nome } (T 'conta.memoriaTitulo') | Out-Null }
+  Update-WholeWidget
+}
+
+function Remove-GrupoMemoria([string]$gid) {
+  $g = Get-GrupoMemoria $gid
+  if (-not $g) { return }
+  $txt = T 'config.memoriaApagarPergunta' ([string]$g.nome)
+  if ([System.Windows.MessageBox]::Show($script:win, $txt, (T 'conta.memoriaTitulo'), 'YesNo', 'Question') -ne 'Yes') { return }
+  Invoke-PerfilOp @{ op = 'grupo-apagar'; grupo = $gid } (T 'conta.memoriaTitulo') | Out-Null
+  Update-WholeWidget
+}
+
 function Build-Config {
   $L = $script:List.Children
   $hd = New-Text (T 'config.titulo') 13 $script:FG
@@ -2490,6 +2648,7 @@ function Build-Config {
   $L.Add((New-CfgSwitch (T 'config.animacoes') (T 'config.animacoesDica') ([bool]$script:cfg.animacoes) { param($v) Set-WidgetCfg 'animacoes' $v })) | Out-Null
 
   if ($script:cfg.afazeresFila) { Build-CfgFila $L }
+  Build-CfgMemoria $L
 
   $L.Add((New-CfgSection (T 'config.avisos'))) | Out-Null
   $L.Add((New-CfgSwitch (T 'config.oiTerminou') '' ([bool]$script:cfg.oiTerminou) { param($v) Set-WidgetCfg 'oiTerminou' $v })) | Out-Null
@@ -2605,7 +2764,7 @@ function Render {
     Build-Todos $data.todos
     if ($script:focusTarget) {
       $ft = $script:focusTarget
-      $script:win.Dispatcher.BeginInvoke([Action] { try { $ft.Focus() | Out-Null; $ft.CaretIndex = $ft.Text.Length } catch { } }.GetNewClosure(), [System.Windows.Threading.DispatcherPriority]::Loaded) | Out-Null
+      $script:win.Dispatcher.BeginInvoke([Action] { try { $ft.Focus() | Out-Null; $ft.CaretIndex = $ft.Text.Length } catch { <# foco e opcional: janela pode ter fechado #> } }.GetNewClosure(), [System.Windows.Threading.DispatcherPriority]::Loaded) | Out-Null
     }
     $script:refocus = $null
     return
@@ -2727,13 +2886,22 @@ function Start-Server {
   try {
     $node = (Get-Command node -ErrorAction Stop).Source
     Start-Process -FilePath $node -ArgumentList ('"{0}"' -f (Join-Path $here 'server.mjs')) -WindowStyle Hidden
-  } catch { }
+  } catch { <# sem node no PATH: o proximo ciclo tenta de novo #> }
+}
+
+# acompanha a porta que o servidor gravou (o loop de fundo le o arquivo a cada busca)
+function Sync-Porta {
+  if ($script:portaFixa) { return }
+  $pj = Read-Porta
+  if ($pj -and (([int]$pj.porta -ne $script:Port) -or ([string]$pj.id -ne $script:portaId))) { Set-Portas ([int]$pj.porta) ([string]$pj.id) }
 }
 
 # busca sincrona: so na abertura e logo depois de um clique (resposta imediata); o resto vem do loop de fundo
 function Update-Widget {
   $data = $null
+  Sync-Porta
   try { $data = Invoke-RestMethod -Uri $script:api -TimeoutSec 3 } catch { $data = $null }
+  if (-not (Test-Servidor $data)) { $data = $null }
   $script:bg.wake = $true   # o loop de fundo tambem busca de novo
   if (-not $data) { Start-Server; $script:data = $null; Render; return }
   Use-LiveData $data
@@ -2801,10 +2969,19 @@ $bgLoop = {
   $autoAt = [datetime]::MinValue
   while (-not $bg.stop) {
     try {
-      $req = [System.Net.HttpWebRequest]::Create($bg.api)
+      $url = $bg.api; $idEsp = $null
+      if (-not $bg.portaFixa) {
+        # porta e id do servidor deste usuario; sem arquivo, ainda nao subiu (nao arrisca ler o de outro usuario)
+        $pj = $null
+        try { $pj = [IO.File]::ReadAllText($bg.portaArq) | ConvertFrom-Json } catch { $pj = $null }
+        if (-not $pj -or [int]$pj.porta -lt 1024) { throw 'sem porta' }
+        $url = 'http://127.0.0.1:' + [int]$pj.porta + '/api/live'; $idEsp = [string]$pj.id
+      }
+      $req = [System.Net.HttpWebRequest]::Create($url)
       $req.Timeout = 3000; $req.ReadWriteTimeout = 3000; $req.Proxy = $null
       $resp = $req.GetResponse()
       try { $sr = New-Object System.IO.StreamReader($resp.GetResponseStream(), [Text.Encoding]::UTF8); $body = $sr.ReadToEnd() } finally { $resp.Close() }
+      if ($idEsp -and $body.IndexOf('"srv":"' + $idEsp + '"') -lt 0) { throw 'servidor de outro usuario' }
       $sig = $rx.Replace($body, '')
       if ($sig -ne $bg.sig) { $bg.json = $body; $bg.sig = $sig; $bg.seq = $bg.seq + 1 }
       $bg.ok = $true
@@ -2833,6 +3010,7 @@ function Update-FromBackground {
     $script:themeCheckAt = Get-Date
     if ((Get-WidgetTheme $script:cfg (Test-WindowsLightTheme)) -ne $script:themeOn) { Update-WholeWidget }
   }
+  Sync-Porta
   $bg = $script:bg
   if ($null -eq $bg.ok) { return }   # primeira busca ainda nao terminou
   if (-not $bg.ok) {
@@ -2856,7 +3034,7 @@ function Update-FromBackground {
 
 $timer = New-Object System.Windows.Threading.DispatcherTimer
 $timer.Interval = [TimeSpan]::FromMilliseconds(300)
-$timer.Add_Tick({ try { Update-FromBackground } catch { } })
+$timer.Add_Tick({ try { Update-FromBackground } catch { <# o proximo ciclo atualiza de novo #> } })
 
 # Quando o PowerShell e iniciado escondido (widget.vbs), o Windows aplica SW_HIDE na primeira
 # janela do processo. Forca a exibicao assim que a janela carrega.
@@ -2895,10 +3073,10 @@ $script:win.Add_SizeChanged({
 $script:win.Add_Closed({
   $timer.Stop()
   $script:bg.stop = $true
-  try { $script:tray.Visible = $false; $script:tray.Dispose() } catch { }
-  try { $script:mutex.ReleaseMutex() } catch { }
+  try { $script:tray.Visible = $false; $script:tray.Dispose() } catch { <# saindo: bandeja pode ja ter sido liberada #> }
+  try { $script:mutex.ReleaseMutex() } catch { <# saindo: mutex pode ja ter sido liberado #> }
 })
 
-try { Update-Widget } catch { }
+try { Update-Widget } catch { <# primeira pintura: o ciclo seguinte tenta de novo #> }
 $timer.Start()
 $script:win.ShowDialog() | Out-Null

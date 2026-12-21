@@ -184,7 +184,8 @@ test('/api/live: limite do config.json (relido sem reiniciar) e a parada gravada
   const proj = tmp();
   fs.mkdirSync(path.join(proj, 'tarefas'));
   fs.writeFileSync(path.join(proj, 'tarefas', 'fila.md'), '# Fila\n\n## Pendentes\n');
-  for (const f of ['server.mjs', 'config.mjs', 'index.html']) fs.copyFileSync(path.join(RAIZ, f), path.join(base, f));
+  for (const f of ['server.mjs', 'config.mjs', 'porta.mjs', 'index.html']) fs.copyFileSync(path.join(RAIZ, f), path.join(base, f));
+  fs.cpSync(path.join(RAIZ, 'servidor'), path.join(base, 'servidor'), { recursive: true }); // modulos do servidor
   fs.mkdirSync(path.join(base, 'conta', 'projects'), { recursive: true });
   fs.writeFileSync(path.join(base, 'conta', '.claude.json'), JSON.stringify({
     oauthAccount: { emailAddress: 'teste@exemplo.com' },

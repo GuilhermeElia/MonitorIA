@@ -1,8 +1,14 @@
 # Dados locais de cada maquina (contas, afazeres, configuracao)
 config.json
+config.json.*
+config.*.json
+config - *.json
+!config.example.json
 perfis.json
 perfis.json.bak*
 afazeres.json
+memorias.json
+memorias.json.bak*
 *.tmp
 
 # Atalhos pessoais
